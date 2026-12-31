@@ -29,6 +29,7 @@ main{display:grid;grid-template-columns:300px 110px 1fr;gap:12px;padding:12px 16
 .notch div.n.cur{background:#90a4ae;color:#000}
 .notch div.b.cur{background:var(--br);color:#fff}
 .notch div.eb.cur{background:#b71c1c;color:#fff}
+#mcn{margin-top:6px;text-align:center;font-size:11px;color:var(--sub);line-height:1.4}
 .ro{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .tg{border-radius:16px;padding:5px 14px}
 .tg.off{opacity:.45;text-decoration:line-through}
@@ -128,6 +129,7 @@ main{grid-template-columns:1fr 76px;gap:8px;padding:8px 10px;align-items:start}
   <div class="card">
     <h2>マスコン</h2>
     <div class="notch" id="notch"></div>
+    <div id="mcn" role="status" hidden></div>
   </div>
   <div class="card ro-card">
     <h2>インバータ状態</h2>
@@ -160,7 +162,7 @@ main{grid-template-columns:1fr 76px;gap:8px;padding:8px 10px;align-items:start}
       <span style="color:var(--sub);font-size:12px">音のON/OFF:</span>
       <button class="tg" data-g="vvvf">VVVF音</button>
       <button class="tg off" data-g="noise" title="転動音（ザー）・風切り・冷却ファン">ノイズ</button>
-      <button class="tg off" data-g="rail" title="レールの継目音「タタン・タタン」">レール音</button>
+      <button class="tg off" data-g="rail" title="レールの打撃音（ロングレール: 溶接部・きずの不規則な「コトッ」、定尺: 継目の「タタン・タタン」）">レール音</button>
       <button class="tg" data-g="gear">歯車音</button>
       <button class="tg off" data-g="brake" title="込め・緩め・摩擦・鳴き・停止衝撃">ブレーキ音</button>
       <button class="tg off" data-g="cp">空気圧縮機</button>
@@ -169,7 +171,7 @@ main{grid-template-columns:1fr 76px;gap:8px;padding:8px 10px;align-items:start}
       <button id="blwBtn" style="display:none" title="B: ブロアーの電源（入=停車中も回る / 切=惰性で止まる）">ブロアー スイッチ: 入</button>
     </div>
     <div class="row">
-      <label><input type="checkbox" id="jointChk" checked> 線路: 定尺レール（オフ＝ロングレール）</label>
+      <label><input type="checkbox" id="jointChk"> 線路: 定尺レール（25mごとの継目。オフ＝ロングレール）</label>
       <label><input type="checkbox" id="blepChk" checked> PolyBLEP（エイリアス除去）</label>
       <button id="mixReset" title="音のON/OFF・ミキサー・線路を最初の状態に戻す（設定はこのブラウザに保存されている）">既定に戻す</button>
       <span id="platBox" style="display:none">
@@ -189,26 +191,441 @@ main{grid-template-columns:1fr 76px;gap:8px;padding:8px 10px;align-items:start}
     </details>
     <p style="color:var(--sub);font-size:12px;margin:10px 0 0">
       操作: <span class="kbd">↑</span> 力行側 <span class="kbd">↓</span> ブレーキ側 <span class="kbd">N</span>/<span class="kbd">Space</span> 惰行 <span class="kbd">E</span> 非常 <span class="kbd">D</span> デモ <span class="kbd">F</span> 形式を選ぶ <span class="kbd">[</span>/<span class="kbd">]</span> 前・次の形式 <span class="kbd">1</span>〜<span class="kbd">7</span> 音のON/OFF <span class="kbd">B</span> ブロアー入/切（機関車） <span class="kbd">C</span> 空気圧縮機を起動（試聴）。
+      瑞起マスコン: USB でつなぎ、ハンドルを一度「非常」に入れる（かボタンを押す）と使えます（音は最初の1回だけ画面をクリックしてから）。力行でつないだときは一度 N に戻すまで動きません。B8 は B7 と同じ。<span class="kbd">＋</span> 音を出す／消音 <span class="kbd">－</span> デモ <span class="kbd">L</span>/<span class="kbd">R</span> 形式 <span class="kbd">X</span> 聴取位置 <span class="kbd">Y</span> ブレーキ音 <span class="kbd">A</span> 空気圧縮機 <span class="kbd">B</span> ブロアー（機関車）<br>
       音源式 y = H<sub>frame</sub>∗[2Re(I₁*·i<sub>r</sub>)+k|i<sub>r</sub>|²]：PWM電圧(PolyBLEP)→漏れインダクタンスでリプル電流→基本波電流との交差項で電磁力→モータフレーム共振。歯車・ファン・転動・継目・風切りは速度から物理的に生成。
     </p>
   </div>
 </main>
 
 <!-- DSPコア: 音声スレッド(AudioWorklet)で動くので text/plain として埋め込み、app/audio.js が文字列のまま読み込む -->
-<script id="dsp-core" type="text/plain">/* ===== RailCore: 実時間DSPコア（AudioWorklet / ScriptProcessor / Node テスト共通）=====
+<script id="dsp-core" type="text/plain">/* [core/brake-core.js] ブレーキ音の物理モデル（2026-12-24 作り直し）。RailCore が1サンプルずつ呼び、左右2chの音を返す。DSPコアの一部なので、ほかのファイルの関数・DOM は使わない
+ *  旧版（rail-core.js の brakeSample、2026-11-07 まで）は 鳴き＝5.3Hz のビブラートを掛けた正弦波、摩擦＝帯域雑音、きしみ＝等間隔のパルス、緩め＝決まった形の包絡×雑音 で、すべてモノラルの1点から鳴っていた。
+ *  新版は音の出るしくみを動かす（考え方は姉妹アプリ「鉄道ブレーキ音再現」v4 の 解析/dsp.js から移し、軸ごとの制輪子・車輪の回転むら・中継弁の動作を足した）:
+ *   1) 車軸8本を別々に: 車輪径の差で回転の位相がずれ、踏面の当たりのむらで車輪1回転ごとに「シュワ…シュワ…」と強弱する。軸ごとに左右の位置と遅れが違う
+ *   2) 鳴き: 車輪の振動モードを、すべり速度が上がると下がる摩擦力で自励振動させる。押し付け・速度・回転むらがしきい値を超えた車輪だけが鳴る → 回転に合わせて「キッ…キーッ」と途切れ、止まる直前に続く。
+ *      線の幅（実車7録音の −10dB 幅 50〜160Hz、周波数の揺れ 標準偏差 10〜37Hz）と振幅の揺れ（5〜20dB）は接触の乱れから作る
+ *   3) きしみ「グ…グググッ」: すべり距離（8〜25mm）ごとに貼り付きが外れる打撃 → 速度が落ちるほど間隔が開いて止まる。台車・基礎ブレーキ装置の低い共振を鳴らす
+ *   4) 空気: 各車の中継弁を模擬。指令圧（bcT）と BC 圧の差が動作差を超えると弁が開き、BC の空気を流量の式（チョーク流れ／亜音速）で抜く・込める。噴流音は ピーク周波数 0.2U/D・パワー ∝ 流量·U²·M⁵（ライトヒル）。
+ *      段階緩めの「プシュッ、プシュッ」、最後の「プシューー」、込めの「シュッ」は、弁の動きから自然に出る。前後の車の弁は距離ぶん遅れて小さく聞こえる
+ *   5) 停止の「カックン」（63Hz、実車の客室録音3本）＋ 連結器・基礎ブレーキ装置のガタ、制輪子が当たる「コトッ」
+ *  数値の出どころ: 「実測」と書いたもの以外は、物理の形と聞こえ方からの推定 */
+class BrakeWheel {   // 鳴き1輪: 主モード＋近い2モードの共振器を、摩擦力 F=N(μ(s)−μ(s0)) で駆動
+  constructor(sr, seed) {
+    this.sr = sr; this.s = seed >>> 0 || 1; this.m = [0, 1, 2].map(i => ({ f: 5000, fw: 0, c: 0, r2: 0, g: 0, y1: 0, y2: 0, x1: 0, x2: 0, phi: i ? 0.6 : 1, p0: i ? 0.6 : 1 }));
+    this.drive = 0; this.e = 0; this.rough = 0.6 + 0.9 * this.u(); this.sn = 0; this.cnt = 0; this.k = sr / 48000; this.N = Math.max(8, Math.round(sr / 1000)); this.dl = new Float32Array(256); this.dw = 0; this.fm = 0; this.am = 0; this.gl = 0;
+    const W = 6.283185307179586, nk = a => Math.sqrt((2 - a) / a) / 0.577, nk2 = a => Math.sqrt(4 / a) / 0.577;   // 1次LP・2段LP を通した一様雑音を標準偏差1に戻す係数
+    this.fA = 1 - Math.exp(-W * 40 / sr); this.fK = nk2(this.fA); this.aA = 1 - Math.exp(-W * 25 / sr); this.aK = nk2(this.aA); this.fm1 = this.am1 = this.dc = 0; this.h2 = 0.2; this.wA = 1 - Math.exp(-W * 6 * this.N / sr); this.wK = nk(this.wA);
+  }
+  r() { let x = this.s; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.s = x >>> 0; return this.s / 2147483648 - 1; }
+  u() { return (this.r() + 1) / 2; }
+  tune(fs) { for (let i = 0; i < 3; i++) this.m[i].f = fs[i % fs.length] * (i >= fs.length ? 1 + 0.03 * i : 1); }
+  clear() { for (const m of this.m) m.y1 = m.y2 = m.x1 = m.x2 = 0; this.dl.fill(0); this.e = 0; }
+  step() {
+    if (--this.cnt <= 0) {   // 1ms ごと: 接触位置で周波数が約6Hz以下でふらつく（標準偏差 0.22%×粗さ）
+      this.cnt = this.N; this.sn += (this.r() * 0.6 - this.sn) * 0.01; let e = 0;
+      for (const m of this.m) {
+        if (this.u() < 0.002) m.pT = m.p0 * (0.75 + 0.5 * this.u()); if (m.pT) m.phi += (m.pT - m.phi) * 0.01;
+        m.fw += (this.r() * this.wK * 0.0022 * this.rough - m.fw) * this.wA;
+        const w = 6.283185307179586 * Math.min(m.f * (1 + this.gl) * (1 + m.fw), this.sr * 0.45) / this.sr, rr = Math.exp(-0.002 * w); m.c = 2 * rr * Math.cos(w); m.r2 = rr * rr; m.g = (1 - rr * rr) / 2; e += Math.abs(m.y1) + Math.abs(m.y2);
+      }
+      this.e = e;
+    }
+    const M = this.m, a = M[0], b = M[1], c = M[2], s0 = 1 + 0.15 * this.sn, s = s0 + a.phi * (a.c * a.y1 - a.r2 * a.y2) + b.phi * (b.c * b.y1 - b.r2 * b.y2) + c.phi * (c.c * c.y1 - c.r2 * c.y2) + this.r() * 0.02;   // 今のサンプルの変位を自由振動で予測して使う（1サンプル前の値だと位相が遅れ、サンプリング周波数や音の高さで鳴きやすさが変わる。review1）
+    //   μ(s)=tanh(s/0.04)·e^(−0.7|s|): s≈1 では すべりが速いほど下がる（負の減衰）、s<0 に入ると貼り付いて振幅が頭打ち。drive=1 がちょうど釣り合い
+    const F = this.drive * 2.877 * (Math.tanh(s * 25) * Math.exp(-0.7 * Math.abs(s)) - Math.exp(-0.7 * s0));
+    let y = 0; for (let i = 0; i < 3; i++) { const m = M[i], x = -m.phi * F, yy = m.c * m.y1 - m.r2 * m.y2 + m.g * (x - m.x2); m.y2 = m.y1; m.y1 = yy; m.x2 = m.x1; m.x1 = x; y += yy; }
+    if (!(y < 1e3 && y > -1e3)) { this.clear(); y = 0; }
+    // 放射までの乱れ: 接触の乱れで位相と振幅が細かく揺れる（線が太くなり、電子音の「ピー」にならない）
+    this.fm1 += (this.r() * this.fK - this.fm1) * this.fA; this.fm += (this.fm1 - this.fm) * this.fA; this.am1 += (this.r() * this.aK - this.am1) * this.aA; this.am += (this.am1 - this.am) * this.aA;
+    const y2 = y * y; this.dc += (y2 - this.dc) * 0.002; y += (y2 - this.dc) * this.h2;   // 2倍音: 接触の押す側と引く側が非対称（実測: 主音の −10〜−20dB。国鉄形の鋳鉄は強い）
+    const dl = this.dl; this.dw = (this.dw + 1) & 255; dl[this.dw] = y; const d = Math.max(1, Math.min(250, (16 + this.fm * this.rough * 0.9) * this.k)), di = d | 0, fr = d - di, p = dl[(this.dw - di) & 255], q = dl[(this.dw - di - 1) & 255], sa = this.rough * 0.29;
+    return (p + (q - p) * fr) * Math.exp(this.am * sa - sa * sa / 2);
+  }
+}
+class BrakeJet {   // 噴流の乱れの音: 雑音 → 帯域通過（中心 0.2U/D、広い山）→ 高い側を落とす。大きさはライトヒルの U⁸ 則
+  static phi(P) { if (P <= 1) return 0; const r = 1 / P; return r <= 0.5283 ? 1 : Math.sqrt(Math.max(0, 7 * (Math.pow(r, 1.42857) - Math.pow(r, 1.714286)))) / 0.6847; }   // 質量流量 ∝ P·phi（P=上流/下流の絶対圧の比）。0.528 より下流が低いと音速で頭打ち（チョーク）
+  static U(P) { return P <= 1 ? 0 : Math.sqrt(7 * 287 * 293 * (1 - Math.pow(1 / P, 0.285714))); }   // 噴流の速さ m/s
+  static pow(P) { const U = BrakeJet.U(P), M = U / 343; return P * BrakeJet.phi(P) * U * U * (M * M * M * M * M + 0.05 * M * M * M); }   // 右の項: 遅い流れでは弁の縁に当たる音（二重極、U⁶）が残る＝緩めの長い尾
+  constructor(sr, D, Q) { this.sr = sr; this.D = D; this.k = 1 / Q; this.i1 = this.i2 = this.lp = this.amp = this.tgt = this.da = this.tu = 0; this.a1 = this.a2 = this.a3 = 0; this.lk = 1; this.nrm = 0; this.kt = 1 - Math.exp(-6.283185307179586 * 18 / sr); this.kn = Math.sqrt((2 - this.kt) / this.kt) / 0.577; }
+  set(P, x, n) {   // P=圧力比、x=弁の開き 0〜1、n=次の set までのサンプル数
+    const sr = this.sr, on = P > 1.0005 && x > 1e-4, ds = Math.sqrt(Math.max(0.05, Math.min(1, x))), f = Math.max(60, Math.min(sr * 0.42, on ? 0.2 * BrakeJet.U(P) / (this.D * ds) : 60));   // 開き始めは隙間が細い＝高い音
+    if (on) { const g = Math.tan(Math.PI * f / sr); this.a1 = 1 / (1 + g * (g + this.k)); this.a2 = g * this.a1; this.a3 = g * this.a2; this.lk = 1 - Math.exp(-6.283185307179586 * Math.min(sr * 0.45, f * 2.2) / sr); this.nrm = Math.sqrt(sr / 2 / (Math.PI / 2 * f * this.k)) * 1.73; }
+    this.tgt = on ? Math.sqrt(x * BrakeJet.pow(P) / BrakeJet.REF) : 0; this.da = (this.tgt - this.amp) / n;
+  }
+  next(w, r) {   // w=白色雑音, r=ゆらぎ用の雑音
+    this.amp += this.da; if (this.amp < 1e-6) { this.amp = 0; return 0; }
+    const v3 = w - this.i2, v1 = this.a1 * this.i1 + this.a2 * v3, v2 = this.i2 + this.a2 * this.i1 + this.a3 * v3; this.i1 = 2 * v1 - this.i1; this.i2 = 2 * v2 - this.i2;
+    this.lp += (this.k * v1 - this.lp) * this.lk; this.tu += (r * this.kn - this.tu) * this.kt;
+    return this.lp * this.nrm * this.amp * Math.max(0, 1 + 0.22 * this.tu);   // 大きな渦のゆらぎ（約18Hz 以下、±2dB）
+  }
+}
+BrakeJet.REF = BrakeJet.pow(1 + 340 / 101.3);   // BC 340kPa からの排気の強さを 1 とする
+class BrakePipe {   // 排気管: 長さ L の管を音が往復する共鳴（閉端−開端＝1/4 波長の奇数倍）
+  constructor(sr, L, g) { this.b = new Float32Array(Math.max(4, Math.round(2 * L / 343 * sr))); this.i = 0; this.g = g; this.z = 0; this.k = 1 - Math.exp(-6.283185307179586 * 3000 / sr); }
+  p(x) { const b = this.b, d = b[this.i]; this.z += (d - this.z) * this.k; const y = x - this.g * this.z; b[this.i] = y; if (++this.i >= b.length) this.i = 0; return y * (1 - 0.5 * this.g); }
+}
+class BrakeSynth {
+  constructor(sr) {
+    this.sr = sr; this.nk = Math.sqrt(sr / 48000);   // 白色雑音を決まった幅の帯域に通すと、サンプリング周波数が高いほど小さくなる分を戻す（review2）
+    this.s = 1357911; this.s2 = 2468013; this.CB = 32; this.cnt = 0; this.yL = 0; this.yR = 0; this.brk = null; this.idle = 0; this.fresh = true;
+    const D = this.dl = []; let dn = 1024; while (dn < sr * 0.34) dn *= 2; this.dm = dn - 1; for (let i = 0; i < 2; i++) D.push(new Float32Array(dn)); this.dw = 0;   // 左右の遅れ線（0.34s 以上）: 書き込む側が「届く時刻」に足す
+    // 制輪子・車輪・基礎ブレーキ装置の響き [Hz, Q, 利得]。摩擦の雑音ときしみ・ガタの打撃を通す（左右で少しずらす）
+    this.HI = [[620, 5, 0.5], [1080, 6, 0.75], [1720, 8, 0.6], [2650, 10, 0.4], [3900, 9, 0.22]]; this.LO = [[92, 3, 0.8], [185, 5, 1], [310, 6, 0.9], [520, 7, 0.7], [860, 7, 0.5], [1450, 9, 0.25]];
+    const bank = (T, k) => T.map(m => { const f = this.flt(m[0] * k, m[1]); f.g = m[2]; return f; });
+    this.hL = bank(this.HI, 1); this.hR = bank(this.HI, 1.043); this.lL = bank(this.LO, 1); this.lR = bank(this.LO, 0.962);
+    this.bL = this.flt(1000, 0.5); this.bR = this.flt(1000, 0.5); this.dL = this.flt(3000, 1.1); this.dR = this.flt(3100, 1.1);
+    this.stF = this.flt(63, 1.5); this.stN = this.flt(125, 1.2); this.st = 0; this.sl1 = this.sl2 = 0; this.hits = [];
+    this.setSpec({ brake: 'ecb', shoe: 'comp', disc: 0.3, sq: 1 }, [4920, 4250, 6600, 4860, 4120, 7700, 4980, 4330], [-7.95, -5.85, 5.85, 7.95, -12.05, -14.15, 12.05, 14.15], 'under');
+  }
+  n() { let x = this.s; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.s = x >>> 0; return this.s / 2147483648 - 1; }   // 音の雑音用
+  h() { let x = this.s2; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.s2 = x >>> 0; return this.s2 / 4294967296; }   // 配置・ばらつき用 0..1
+  flt(f, Q) { const g = Math.tan(Math.PI * Math.min(f, this.sr * 0.45) / this.sr), k = 1 / Q, a1 = 1 / (1 + g * (g + k)); return { k, a1, a2: g * a1, a3: g * g * a1, i1: 0, i2: 0, g: 1 }; }
+  setF(s, f) { const g = Math.tan(Math.PI * Math.min(f, this.sr * 0.45) / this.sr); s.a1 = 1 / (1 + g * (g + s.k)); s.a2 = g * s.a1; s.a3 = g * s.a2; }
+  bp(s, x) { const v3 = x - s.i2, v1 = s.a1 * s.i1 + s.a2 * v3, v2 = s.i2 + s.a2 * s.i1 + s.a3 * v3; s.i1 = 2 * v1 - s.i1; s.i2 = 2 * v2 - s.i2; return v1 * s.k; }
+  /* 聴取位置ごとの音の届き方。far=距離で弱まる速さの基準 m、pan=左右の広がり、sq/fr/lo/air/cab/eb/st=鳴き・摩擦・きしみ・各車の弁・運転台の弁・非常・停止衝撃の倍率、tk=緩め始めの「カチッ」（車内は床で高い音が落ちて埋もれるぶん強める。省略=1）。既定 'under' は床下（減らさない） */
+  static POSG(p) { return { cabin: { far: 6, pan: 0.55, sq: 1, fr: 1, lo: 1, air: 0.45, cab: 0.3, eb: 0.6, st: 1, tk: 2.6 }, under: { far: 4, pan: 0.8, sq: 1, fr: 1, lo: 1, air: 0.7, cab: 0.4, eb: 1, st: 1 },
+    cab: { far: 6, pan: 0.5, sq: 0.8, fr: 0.8, lo: 1, air: 0.35, cab: 1.1, eb: 1.1, st: 1, tk: 2.6 }, platform: { far: 5, pan: 0.85, sq: 1, fr: 0.9, lo: 0.6, air: 0.6, cab: 0.3, eb: 1, st: 0.45 } }[p] || BrakeSynth.POSG('under'); }
+  setSpec(brk, squeal, axles, pos) {
+    if (brk) this.brk = brk; if (squeal) this.sqF = squeal; if (axles) this.axP = axles; if (pos) this.pos = pos;
+    if (brk || squeal || axles || !this.ax) {   // 形式が変わったとき: 軸・弁を作り直す（形式ごとに同じ配置になるよう乱数を初期化）
+      this.s2 = 2468013; const F = this.sqF, B = this.brk, cast = B.shoe === 'cast', loco = B.brake === 'auto', sr = this.sr;
+      const pr = this.axP.slice(0, 8).map(() => 0.72 + 0.4 * this.h()), ord = pr.map((v, i) => i).sort((i, j) => pr[j] - pr[i]); pr[ord[0]] = 1.22; pr[ord[1]] = 1.13;   // 当たりの悪い（鳴きやすい）車輪が必ず2つはある。鳴きの周波数は、鳴きやすい車輪から順に squeal の並びで割り当てる（先頭ほどよく聞こえる）
+      this.ax = pr.map((prone, i) => { const f0 = F[ord.indexOf(i) % F.length], near = F.filter(f => Math.abs(f / f0 - 1) > 0.004).sort((a, b) => Math.abs(Math.log(a / f0)) - Math.abs(Math.log(b / f0))).slice(0, 2), w = new BrakeWheel(sr, 7001 + i * 7919);
+        w.h2 = cast ? 0.4 : 0.18; w.tune([f0 * (1 + 0.004 * (this.h() - 0.5)), ...near]);
+        return { x: this.axP[i], side: i & 1 ? 1 : -1, w, th: this.h(), dv: 1 + 0.012 * (this.h() - 0.5), p1: this.h(), p2: this.h(), p3: this.h(), prone, slow: 0, sg: 0, rev: 0, am: 0, bur: 0, d: 0, dn: 0.02, lp: 0, gate: 0, sq: 0, fat: 0 }; });
+      // 排気の型: 国鉄形（電磁直通・自動空気）＝細い口から長く明るい（115系の実測: 1〜8kHz 平坦、−10dB まで 1.9s）／低騒音形（スクリュー等の新しい車）＝消音器つきで 1kHz 中心・約2.8s（E233-3000 の実測）／その他
+      const K = B.brake !== 'ecb' ? { tau: 3.2 * (loco ? 2 : 1), D: 0.02, lp: 6500, g: 1.1 } : B.cp === 'acRecip' || !B.cp ? { tau: 2.6, D: 0.036, lp: 2300, g: 1.15 } : { tau: 4.1, D: 0.045, lp: 1500, g: 1.2 }; this.K = K; this.kBur = 1 - Math.exp(-6.283185307179586 * 35 / sr); this.kBox = 1 - Math.exp(-6.283185307179586 * 420 / sr); this.kSil = 1 - Math.exp(-6.283185307179586 * K.lp / sr); this.sqG = (loco ? 0.27 : cast ? 0.45 : 0.27) * Math.min(1, B.sq || 0);
+      this.sl = [0, -1, 1, -2, 2].slice(0, loco ? 1 : 5).map((car, i) => ({ car, x: car * 20 + (car ? 1.5 : 2.5), jet: new BrakeJet(sr, K.D * (0.93 + 0.14 * this.h()), 0.3), sup: new BrakeJet(sr, 0.02, 0.4), pipe: new BrakePipe(sr, 0.25 + 0.35 * this.h(), 0.42 + 0.12 * this.h()),
+        P: 1, o: 0, i: 0, st: 0, rt: -1, rk: 0, rh: 0, tk: 0, fu: -1, lag: 0.02 + 0.09 * this.h(), db: 0.09 + 0.05 * this.h(), pop: 0, popA: 0, lp: 0, l2: 0, bx: 0, tq: [] }));
+      this.ebJ = new BrakeJet(sr, 0.03, 0.5); this.ebP = new BrakePipe(sr, 0.9, 0.4); this.ebQ = 1; this.ebOn = 1; this.ebPk = this.ebLo = 0;   /* 1=非常の排気は済んだ扱い（形式を切り替えた直後に残っている hE で「ブシュッ」が鳴り直さない。hE が 0 に戻れば次の非常から鳴る。review2） */ this.ebx = 0; this.cvJ = new BrakeJet(sr, 0.014, 0.3); this.cvP = new BrakePipe(sr, 0.35, 0.35);
+      this.shoeOn = 0; this.hits.length = 0; for (const d of this.dl) d.fill(0); this.fresh = true; this.cast = cast;
+    }
+    const G = this.G = BrakeSynth.POSG(this.pos), F = G.far, pl = this.pos === 'platform' || this.pos === 'under';
+    const place = (o, x, side, z) => { const r = Math.hypot(x, z), r0 = Math.min(...this.axP.map(a => Math.hypot(a, 2))), p = G.pan * (pl ? x / (Math.abs(x) + 4) : side * 0.8 + 0.2 * x / (Math.abs(x) + 6)); o.gn = F / (F + Math.max(0, r - Math.min(r0, r))); o.gL = o.gn * Math.sqrt((1 - p) / 2) * 1.414; o.gR = o.gn * Math.sqrt((1 + p) / 2) * 1.414;
+      const t = Math.min(0.3, r / 343); o.tL = Math.round((t + 0.0003 * (1 + p)) * this.sr); o.tR = Math.round((t + 0.0003 * (1 - p)) * this.sr); };   // 左右の耳の時間差 最大0.6ms
+    for (const a of this.ax) place(a, a.x, a.side, 2); for (const s of this.sl) place(s, s.x, s.car & 1 ? 0.6 : -0.4, 1.5);
+  }
+  put(o, y) { const D = this.dl, w = this.dw; D[0][(w + o.tL) & this.dm] += y * o.gL; D[1][(w + o.tR) & this.dm] += y * o.gR; }
+  /* ブレーキ音が OFF の間に溜まった音を捨てる（OFF→ON で過去の停車の衝撃や緩めが鳴らないように。review1）。次の control は今の圧から始める */
+  clear() { for (const f of [...this.hL, ...this.hR, ...this.lL, ...this.lR, this.bL, this.bR, this.dL, this.dR, this.stF, this.stN, ...this.sl.flatMap(q => [q.jet, q.sup])]) f.i1 = f.i2 = 0;   // 響きの残りも消す
+    this.st = this.sl1 = this.sl2 = 0; this.hits.length = 0; this.ebx = 0; this.ebOn = 1; this.ebPk = this.ebLo = 0; this.ebJ.amp = this.cvJ.amp = 0; for (const d of this.dl) d.fill(0); for (const a of this.ax) { a.w.clear(); a.w.drive = a.lp = 0; } for (const q of this.sl) { q.jet.amp = q.sup.amp = q.pop = q.tk = q.o = q.i = q.st = 0; q.lp = q.l2 = q.bx = 0; q.rt = -1; q.pipe.b.fill(0); } this.fresh = true; this.cnt = 0; }
+  stop(amp) { if (amp > 0.41) amp = 0.7 * Math.pow(amp, 0.6);   // 強いブレーキのまま止めたときに衝撃だけがリミッタで潰れないよう、大きい側を詰める（B7 は B4 の約 +4〜5dB。デモの緩めながらの停車では変わらない。review2）
+    this.st = Math.max(this.st, amp); const n = 3 + Math.floor(3 * this.h()); for (let i = 0; i < n; i++) this.hit(0.015 + 0.3 * this.h() * this.h(), amp * (0.25 + 0.5 * this.h()) * (i ? 0.7 : 1), 0.35); this.hit(0.21 + 0.05 * this.h(), amp * 0.45, 0.1); }
+  hit(t, a, br) { if (this.hits.length < 40) this.hits.push({ t: t * this.sr, a, br, p: this.h() }); }   // 金具・制輪子の打撃を予約（br=高い音の割合）
+  /* 32サンプルごとの更新 */
+  control(c, kmh) {
+    const n = this.CB, dt = n / this.sr, B = this.brk, G = this.G, cast = this.cast;
+    const g0 = this.fresh && this.tg ? this.tg : c, cmd = Math.max(0, g0.bcT >= 0 ? g0.bcT : g0.bc) * 4.34, k0 = B.brake === 'auto' ? 2.5 : 1;   // 指令圧（大気圧=1 とした絶対圧−1。bc=1 が 440kPa）
+    let live = cmd > 0.01 || c.hB > 1e-3 || c.hE > 1e-3 || this.hits.length || this.st > 1e-4;
+    // --- 各車の中継弁と BC
+    if (this.fresh) { this.fresh = false; for (const s of this.sl) { s.P = 1 + cmd; s.cm = cmd; s.tq.length = 0; s.fu = s.rt = -1; s.tk = 0; } this.shoeOn = Math.min(cmd / 4.34, g0.bc * 1.1 + 0.01) > 0.08 ? 1 : 0; this.frT = 0.3; }   // 形式の切替・音の開始の直後は今の圧から始める（切り替えただけで「プシュッ」と鳴らない）
+    const full = (this.tg ? this.tg.bcT : cmd) < 0.002;   // 全緩め。回生中の B1 はわずかに込めたまま（bcT 0.011）なので含めない
+    for (const s of this.sl) {
+      s.tq.push(cmd); const lag = Math.max(1, Math.round((s.lag + Math.abs(s.car) * (B.brake === 'seld' ? 0.03 : 0.004)) / dt)); while (s.tq.length > lag) s.cm = s.tq.shift();
+      const T = 1 + (s.cm || 0), e = s.P - T;
+      if (s.st === 0) { if (e > s.db || (T < 1.02 && s.P > 1.02)) { s.st = 1; s.popA = Math.min(1, Math.sqrt(BrakeJet.pow(s.P) / BrakeJet.REF)); if (!(B.rel && full && s.fu >= 0 && s.P > 1.3)) s.pop = 1; } else if (-e > s.db) s.st = -1; }
+      else if (s.st === 1 ? e < (T < 1.02 ? 0.002 : 0.06) : e > -0.02) s.st = 0;
+      /* 緩め始めの「シ…コトッ、カチカチカチッ」（B.rel=弁が細かく開き直す時刻[s]。E233系、2026-12-31）: KATO サウンドカード 22-202-5 の試聴音の緩解を測った。漏れ 0.2秒（後の排気より約5dB 小さい）→ 0.21秒に鋭く立ち上がり、0.35・0.43・0.53秒にも山（谷との差 3〜6dB）→ ふつうの排気。
+       * 山は 2kHz 以上が強いので、消音器を通さない短い雑音 tk を足す */
+      if (B.rel) {   // 始める条件: 指令が 0 になった（補間前の目標値で見る）とき、BC がまだ抜けきっていない。ノッチを1段ずつ戻して弁がすでに開いているときも始める。fu=指令が 0 になってからの時間（各車の弁の遅れ lag だけ待つ）、−1=済み
+        if (!full) s.fu = 0; else if (s.fu >= 0) { s.fu += dt; if (s.P <= 1.3) s.fu = -1; else if (s.fu >= s.lag && s.st === 1) { s.fu = -1; s.rt = 0; s.rk = s.rh = 0; s.popA = Math.min(1, Math.sqrt(BrakeJet.pow(s.P) / BrakeJet.REF)); } } }
+      let vo = 1; if (s.rt >= 0) { const L = B.rel; if (s.st !== 1 || !full) s.rt = -1; else { s.rt += dt; if (!s.car && s.rh < 2 && s.rt >= L[0] - (s.rh ? 0.03 : 0.07)) this.hit(0, (s.rh++ ? 0.4 : 0.3) * s.popA, 0.2); while (s.rk < L.length && s.rt >= L[s.rk]) { s.tk = s.popA * (s.rk ? 0.8 : 1); if (!s.rk++) s.pop = 1; }
+        const q = s.rk ? s.rt - L[s.rk - 1] : 0; vo = !s.rk ? 0.25 * Math.min(1, s.rt / 0.08) : s.rk < L.length ? 0.4 + 0.6 * Math.exp(-q / 0.05) : Math.min(1, 0.4 + 0.6 * Math.max(Math.exp(-q / 0.05), (q - 0.08) / 0.15)); if (s.rk >= L.length && q > 0.3) s.rt = -1; } }
+      s.o += ((s.st === 1 ? Math.min(1, 0.06 + 1.1 * e) * vo : 0) - s.o) * Math.min(1, dt / 0.014); s.i += ((s.st === -1 ? Math.min(1, -e * 1.4 + 0.12) : 0) - s.i) * Math.min(1, dt / 0.02);
+      if (s.o > 1e-3 && s.P > 1) { s.P = 1 + (s.P - 1) * Math.exp(-s.o * BrakeJet.phi(s.P) * s.P / (s.P - 1 + 1e-9) * dt / (this.K.tau * (1 + 0.5 * Math.exp((1 - s.P) / 0.45)))); if (s.P < 1.0005) s.P = 1; }   // dP/dt=−開き·P·φ(P)/τ。弁の開き s.o は指令との圧力差に比例するので、段階緩めは小さく「プシュッ」、全緩めは大きく開いて最後に細くすぼまる（尾が長い。実車53件の中央値: +1s で −8〜−10dB、数秒の尾）
+      if (s.i > 1e-3) s.P = Math.min(Math.max(s.P, T), s.P + s.i * dt * 6 / k0);
+      const ex = s.o > 1e-3 ? s.o : 0; s.jet.set(s.P, ex, n); s.sup.set(1 + 5 / s.P, s.i > 1e-3 ? s.i / k0 : 0, n);
+      if (s.jet.tgt > 0 || s.jet.amp > 1e-6 || s.sup.tgt > 0 || s.sup.amp > 1e-6 || s.pop > 1e-3 || s.rt >= 0) live = true;
+    }
+    const P0 = this.sl[0].P - 1, press = Math.min(1.3, P0 / 4.34, ((this.frT = Math.max(0, this.frT - dt)) > 0 && this.tg ? Math.max(c.bc, this.tg.bc) : c.bc) * 1.1 + 0.01);   /* frT: 音の開始直後は補間中の c.bc が 0 から上がる途中なので目標値を使う（余計な「コトッ」が鳴らない。review3） */   // 制輪子を押す圧（bc と同じ単位）。緩めるときは戻しばねで制輪子が離れるので、排気の尾より早く抜ける車両側の bc で頭打ちにする（緩めてすぐ発車しても鳴き続けない。review1）
+    this.press = press; if (!this.shoeOn && press > 0.08) { this.shoeOn = 1; for (let i = 0; i < 4; i++) this.hit(0.13 * this.h(), 0.1 + 0.1 * this.h(), 0.25); }   // 制輪子が踏面に当たる「コトッ」（軸ごとに少しずれる）
+    else if (this.shoeOn && press < 0.04) { this.shoeOn = 0; for (let i = 0; i < 3; i++) this.hit(0.2 * this.h(), 0.05 + 0.06 * this.h(), 0.3); }   // 戻しばねで離れる
+    // --- 非常（ブレーキ管の急排気。103系の実測: −3dB 0.4s・−10dB 0.7s・−20dB 1.3s ← τ1.04）と運転台のブレーキ弁
+    const eo = c.hE > 0.02 ? 1 : 0; {   // 非常を入れ直したら（hE が下がった後にまた上がったら）管は満圧から。hE は解除後ゆっくり減るので、0 に戻るのを待つと1秒以内の入れ直しで鳴らない（review3）
+      const h = c.hE; if (this.ebOn) { this.ebPk = Math.max(this.ebPk, h); if (h < this.ebPk * 0.7 || !eo) { this.ebOn = 0; this.ebLo = h; } } else { this.ebLo = Math.min(this.ebLo, h); if (h > this.ebLo + 0.04) { this.ebOn = 1; this.ebPk = h; this.ebQ = 1 + 490 / 101.3; } } }
+    this.ebx += ((eo ? Math.min(1, c.hE * 5) : 0) - this.ebx) * Math.min(1, dt / 0.018);
+    if (this.ebx > 1e-3 && this.ebQ > 1) this.ebQ = 1 + (this.ebQ - 1) * Math.exp(-this.ebx * BrakeJet.phi(this.ebQ) * this.ebQ / (this.ebQ - 1 + 1e-9) * dt / (B.brake === 'auto' ? 2 : B.brake === 'seld' ? 1.04 : 0.5));
+    this.ebJ.set(this.ebQ, this.ebx, n); this.cvJ.set(1 + 490 / 101.3, Math.min(1, c.hB), n); if (this.ebJ.amp > 1e-6 || this.cvJ.amp > 1e-6) live = true;
+    // --- 摩擦: 大きさは実車の客室録音（E233系・211系の停車3本）で決めた速度の形を引き継ぐ（合成 (v/(v+8))²、鋳鉄 v/(v+3)。止まる前の2〜3秒で高域が 15〜20dB 下がる）
+    const mov = Math.min(1, kmh / 0.6), mu = cast ? (kmh + 100) / (5 * kmh + 100) * 1.6 : 0.62 + 0.38 * 25 / (kmh + 25);
+    this.fr = press * mu * (cast ? kmh / (kmh + 3) : (kmh / (kmh + 8)) ** 2) * mov * (B.clasp ? 1.4 : 1); const u = kmh / (kmh + 25), fc = (cast ? 1050 : 850) + 900 * u; this.setF(this.bL, fc); this.setF(this.bR, fc * 1.06);
+    this.hf = 0.25 + 0.75 * Math.min(1, kmh / 40); this.disc = B.disc > 0 ? press * B.disc * 0.36 * Math.sqrt(kmh / (kmh + 5)) * mov * Math.min(1, kmh / 12) : 0;
+    const dph = c.wrps * dt, sqk = B.sq || 0, vq = B.brake === 'auto' ? 9 : 18, near = kmh < vq && kmh > 0.4 ? 1 - kmh / vq : 0, low = kmh < 6 && kmh > 0.02 && press > 0.05 ? 1 - kmh / 6 : 0; this.sqLive = 0; this.low = low;
+    for (const a of this.ax) {
+      a.th += dph * a.dv; a.th -= Math.floor(a.th); const t = 6.283185307179586;
+      a.rev = 0.62 * Math.sin(t * (a.th + a.p1)) + 0.34 * Math.sin(t * (2 * a.th + a.p2)) + 0.2 * Math.sin(t * (5 * a.th + a.p3));   // 踏面の当たりのむら: 1回転に1回が主、2回・5回が少し
+      a.slow += ((this.h() * 2 - 1) * 9 - a.slow) * Math.min(1, dt / 1.2) * 0.4; a.am = Math.max(0.12, 1 + (cast ? 0.42 : 0.5) * a.rev);
+      // 鳴き: 押し付け圧・速度・回転むらで自励振動の強さ drive を決める（1 を超えると鳴る）。15km/h 付近では回転むらの山でだけ、止まる直前は続けて鳴る。約0.5km/h ですべりが足りなくなり止む（211系の実測: 停止の 0.3〜0.5秒前）
+      const w = a.w; let d = 0; if (sqk > 0 && near > 0 && press > 0.1) d = (0.5 + 0.75 * near) * a.prone * Math.pow(press / 0.45, 0.25) * Math.min(1, press / 0.2) * (1 - a.fat) * (0.88 + 0.12 * Math.min(1, sqk)) * (1 + 0.4 * a.rev * Math.min(1, kmh / 5 + 0.3) + 0.05 * a.slow);
+      w.drive += (Math.min(2.1, d) - w.drive) * Math.min(1, dt / 0.03); w.gl = kmh < 8 ? 0.012 * (1 - kmh / 8) : 0; const g = kmh > 0.5 ? Math.min(1, (kmh - 0.5) / 0.9) : 0; a.gate += (g - a.gate) * Math.min(1, dt / 0.02);
+      a.fat += ((w.e > 0.3 && g > 0 ? 0.22 : 0) - a.fat) * Math.min(1, dt / 4);   // 鳴き続けると踏面の当たりがならされて鳴きにくくなる（減速の遅い機関車で何秒も鳴きっぱなしにならない。推定）
+      a.sq = w.drive > 0.75 || w.e > 1e-4 ? 1 : 0; if (a.sq) { this.sqLive++; live = true; } else if (w.e) w.clear();
+      a.sg = a.gate * (0.55 + 0.45 * Math.min(1, near * 1.3));
+    }
+    if (this.fr > 1e-5 || low > 0) live = true;
+    if (live) this.idle = 0; else this.idle += n;   // 遅れ線と響きが消えるまで 0.6s は動かし、あとは休む（停車中・惰行中の負荷を減らす）
+  }
+  /* 1サンプル。結果は yL・yR */
+  sample(c, kmh) {
+    if (--this.cnt <= 0) { this.cnt = this.CB; this.control(c, kmh); }
+    if (this.idle > this.sr * 0.6) { this.yL = this.yR = 0; return; }
+    const G = this.G, sr = this.sr, w = this.dw = (this.dw + 1) & this.dm, D = this.dl; let nL = 0, nR = 0, iL = 0, iR = 0; const fr = this.fr, A = this.ax;
+    if (fr > 1e-5 || this.low > 0) for (let i = 0; i < A.length; i++) {
+      const a = A[i]; if (fr > 1e-5) {   // 軸ごとの摩擦の雑音。当たりの細かな乱れ（約35Hz 以下）で「ザラッ」と揺れ、鋳鉄はさらに粗い
+        const r = this.n(); a.bur += ((Math.abs(r) - 0.5) * this.nk - a.bur) * this.kBur; const y = r * a.am * Math.max(0, 1 + (this.cast ? 26 : 17) * a.bur); nL += y * a.gL; nR += this.n() * a.am * 0.35 * a.gR + y * a.gR * 0.94; }
+      if (this.low > 0) {   // きしみ: すべり距離が a.dn に達するごとに貼り付きが外れる
+        a.d += kmh / 3.6 / sr; if (a.d > a.dn) { a.d = 0; const q = this.h(); a.dn = (0.008 + 0.017 * q) * (this.cast ? 1.25 : 1); const g = this.low * this.fric * (0.4 + 0.9 * q) * a.am; a.lp += g; } }
+      if (a.lp > 1e-5) { const y = a.lp * (this.n() * 0.7 + 0.5); iL += y * a.gL; iR += y * a.gR; a.lp *= this.kImp || (this.kImp = Math.exp(-1 / (sr * 0.0011))); }
+    }
+    let hi = 0;
+    for (let k = this.hits.length - 1; k >= 0; k--) { const q = this.hits[k]; if ((q.t -= 1) <= 0) { const y = q.a * (this.n() * 0.6 + 0.6) * 3; iL += y * (1.3 - q.p * 0.6); iR += y * (0.7 + q.p * 0.6); hi += y * q.br; if (q.t < -sr * 0.0015) this.hits.splice(k, 1); } }
+    let yL = 0, yR = 0;
+    if (fr > 1e-5 || this.idle === 0) {   // 響き: 摩擦は広い帯域＋制輪子・車輪の共振。きしみ・ガタは低い共振
+      const f = fr * 0.36 * G.fr * this.nk, h = this.hf; let bL = this.bp(this.bL, nL) * 1.1, bR = this.bp(this.bR, nR) * 1.1;
+      for (let k = 0; k < 5; k++) { const L = this.hL[k], R = this.hR[k], g = L.g * (k > 2 ? h : 1); bL += this.bp(L, nL + hi * 0.6) * g; bR += this.bp(R, nR + hi * 0.6) * g; }
+      yL = bL * f; yR = bR * f; if (hi) { yL += hi * 0.02; yR += hi * 0.02; }
+      if (this.disc > 0) { yL += this.bp(this.dL, this.n()) * this.disc * this.nk; yR += this.bp(this.dR, this.n()) * this.disc * this.nk; }
+    }
+    { let l = 0, r = 0; for (let k = 0; k < 6; k++) { const L = this.lL[k], R = this.lR[k]; l += this.bp(L, iL) * L.g; r += this.bp(R, iR) * R.g; } yL += l * 1.5 * G.lo; yR += r * 1.5 * G.lo; }
+    if (this.sqLive) for (let i = 0; i < A.length; i++) { const a = A[i]; if (a.sq) this.put(a, a.w.step() * a.sg * this.sqG * G.sq); }
+    // 空気
+    for (let i = 0; i < this.sl.length; i++) {
+      const s = this.sl[i], j = s.jet, u = s.sup; if (j.amp < 1e-6 && j.tgt === 0 && u.amp < 1e-6 && u.tgt === 0 && s.pop < 1e-3 && s.tk < 1e-3) continue;
+      const r = this.n(), r2 = this.n(); let y = j.next(r, r2);
+      if (s.pop > 1e-3) { y += r2 * s.popA * s.pop * 1.5 * this.nk; s.pop *= this.kPop || (this.kPop = Math.exp(-1 / (sr * 0.006))); }   // 弁が座から離れる瞬間の圧力波「パッ」。大きさは弁の上流（BC）の圧で決まる
+      y = s.pipe.p(y) * this.K.g; s.lp += (y - s.lp) * this.kSil; s.l2 += (s.lp - s.l2) * this.kSil; s.bx += (r * j.amp * 1.9 * this.nk - s.bx) * this.kBox; y = 0.16 * y + 0.4 * s.lp + 0.44 * s.l2 + s.bx * 1.1 * this.K.g;   // 消音器を通った音＋箱と床下の空間にこもる低い「ボー」
+      if (s.tk > 1e-3) { y += r2 * s.tk * BrakeSynth.TK * (G.tk || 1) * this.nk; s.tk *= this.kTk || (this.kTk = Math.exp(-1 / (sr * 0.028))); }
+      this.put(s, (y * 0.62 + u.next(r2, r) * 0.08) * G.air);
+    }
+    if (this.ebJ.amp > 0 || this.ebJ.tgt > 0) { const y = this.ebP.p(this.ebJ.next(this.n(), this.n())) * (this.brk.brake === 'ecb' ? 0.4 : 0.95) * G.eb; yL += y; yR += y * 0.9; }
+    if (this.cvJ.amp > 0 || this.cvJ.tgt > 0) { const y = this.cvP.p(this.cvJ.next(this.n(), this.n())) * 0.3 * G.cab; yL += y; yR += y; }
+    // 停止の衝撃「カックン」: 63Hz が山、0.3〜0.5秒で収まる（実車の客室録音3本）
+    if (this.st > 1e-4) { const r = this.n() * this.nk, y = (this.bp(this.stF, r * 30 * this.st) * 2.5 + this.bp(this.stN, r) * 1.2 * this.st) * G.st; this.sl1 += (y - this.sl1) * this.kBox; this.sl2 += (this.sl1 - this.sl2) * this.kBox; yL += this.sl2 * 1.15; yR += this.sl2 * 1.15; this.st *= this.kSt || (this.kSt = Math.exp(-1 / (sr * 0.14))); }
+    this.yL = yL + D[0][w]; this.yR = yR + D[1][w]; D[0][w] = 0; D[1][w] = 0;
+  }
+  static get TK() { return 0.75; }   // 緩め始めの「カチッ」の量
+  get fric() { return Math.min(1, (this.press || 0) * 1.74) * (this.cast ? 1 : 0.32); }
+}
+/* ===== 空気圧縮機の音（2026-12-31 作り直し）と、帯域の形を持つ雑音 NoiseBank =====
+ * 旧版は「構造からの推定」だけで作り、一度も録音と比べていなかった。YouTube の単独の作動音を型式ごとに測ったところ（ページ内で FFT、音声は保存せず）、旧版とはほぼ正反対だった:
+ *   実車: 125Hz 未満はほとんど無い（全体の −25〜−50dB）。クランク回転 fr の倍音が 150〜900Hz にすき間なく並び（「ガガガガ」「ドドドド」の正体）、その上に弁・吐出の広帯域（1〜8kHz）が −10〜−20dB で乗る
+ *   旧版: 48〜80Hz が最大、300Hz より上はほぼ無し →「ボコボコ」というだけの音
+ * 新しい音源 = (1) 回転の倍音列（クランク1回転ごとの力の波形）× 機体・箱の伝わり方（周波数に固定。回転が上がる間は倍音だけが動いて共振を横切る） ＋ (2) 弁・吐出の雑音（1回転ごとに強弱） ＋ (3) 電動機・歯の線 ＋ (4) 停止後の排気
+ * 数値の表は 1/3 オクターブ（50Hz〜10kHz の24帯域、全体の実効値を 0dB）: hk=倍音1本ずつの強さ（1次〜）、noise=倍音の間の雑音。録音の PSD（32768点）を「fr の整数倍 ±1.5Hz」と「それ以外」に分けて求めた */
+const OCT24 = Array.from({ length: 24 }, (_, i) => 1000 * Math.pow(2, (i - 13) / 3));
+
+/* 1/3 オクターブの表どおりの形の雑音。帯域フィルタ24本を同じ雑音で鳴らし、足し合わせた伝達関数が表に合うように利得を解く（干渉も込み） */
+class NoiseBank {
+  constructor(sr, seed) { this.sr = sr; this.seed = seed || 20261231; this.B = []; }
+  static svf(f, Q, sr) { const g = Math.tan(Math.PI * Math.min(f, sr * 0.45) / sr), k = 1 / Q, a1 = 1 / (1 + g * (g + k)); return { f, k, a1, a2: g * a1, a3: g * g * a1, i1: 0, i2: 0, g: 0 }; }
+  rand() { let x = this.seed; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.seed = x >>> 0; return this.seed / 4294967296 * 2 - 1; }
+  /* db=24帯域の表[dB]、出力の実効値は 10^(Σ/20)（表の帯域の電力の和）。floor より小さい帯域は鳴らさない */
+  shape(db) {
+    const sr = this.sr, Q = 3.6, mx = Math.max(...db), idx = db.map((_, i) => i).filter(i => db[i] > mx - 45 && OCT24[i] < sr * 0.42), P = 5;
+    this.B = idx.map(i => NoiseBank.svf(OCT24[i], Q, sr)); const n = idx.length, H = [];
+    for (let i = 0; i < n; i++) for (let p = 0; p < P; p++) {   // 各帯域の中の5点で、全フィルタの複素応答
+      const f = OCT24[idx[i]] * Math.pow(2, ((p + 0.5) / P - 0.5) / 3), row = [];
+      for (let j = 0; j < n; j++) { const x = Q * (f / OCT24[idx[j]] - OCT24[idx[j]] / f), d = 1 + x * x; row.push(1 / d, -x / d); }
+      H.push(row);
+    }
+    const T = idx.map(i => Math.pow(10, db[i] / 10)), bw = idx.map(i => OCT24[i] * 0.2316 / (sr / 2) / 3), g = T.map((t, i) => Math.sqrt(t / bw[i]) * 0.7);   // 一様乱数の分散 1/3
+    for (let it = 0; it < 25; it++) {
+      const w = g.map((_, i) => { let s = 0; for (let p = 0; p < P; p++) { const h = H[i * P + p]; let a = 0, b = 0; for (let j = 0; j < n; j++) { a += h[2 * j] * g[j]; b += h[2 * j + 1] * g[j]; } s += (a * a + b * b) / P; } return s * bw[i]; });
+      for (let i = 0; i < n; i++) g[i] *= Math.pow(T[i] / w[i], 0.35);
+    }
+    this.B.forEach((b, i) => b.g = g[i]);
+    return this;
+  }
+  run(x) { let y = 0; for (const b of this.B) { const v3 = x - b.i2, v1 = b.a1 * b.i1 + b.a2 * v3, v2 = b.i2 + b.a2 * b.i1 + b.a3 * v3; b.i1 = 2 * v1 - b.i1; b.i2 = 2 * v2 - b.i2; y += v1 * b.k * b.g; } return y; }
+  sample() { return this.run(this.rand()); }
+}
+
+class CpSynth {
+  constructor(sr) { this.sr = sr; this.kind = ''; this.nb = new NoiseBank(sr, 771177); this.seed = 13579; this.K = 0; this.on = 0; }
+  rand() { let x = this.seed; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.seed = x >>> 0; return this.seed / 4294967296 * 2 - 1; }
+  /* 消音中（音量0）: 音は作らず、通電と運転時間だけ追う（音を戻したときに起動の「カチッ」や圧の上がり方をやり直さない） */
+  idle(c, dt) { const P = c.cpP > 0.5 ? 1 : 0; if (P && !this.wasP) this.age = 0; this.wasP = P; this.clk = 0; if (c.cp > 2e-3) this.age += dt; }
+  setKind(k) {
+    const D = CpSynth.defs()[k] || CpSynth.defs().acRecip; this.kind = k; this.D = D;
+    this.nb.shape(D.noise);
+    D.hk0 = D.hk ? D.hk.length : 0; const K = this.K = D.hk ? Math.min(90, Math.max(D.hk0, Math.floor(1780 / D.fr))) : 0;
+    this.ca = new Float64Array(K); this.cb = new Float64Array(K); this.da = new Float64Array(K); this.db = new Float64Array(K); this.dv = new Float64Array(K); this.dk = new Float64Array(K); this.ps = new Float64Array(K);
+    // 倍音の強さは録音で1本ずつ測った値 hk[dB]（次数 1〜）から、その周波数の雑音（3Hz 幅ぶん）を引いて決める。
+    // それを「帯域の形 tr（機体・箱の伝わり方。周波数に固定）」×「倍音の個性 dk（回転に固定）」に分けておく → 全速では実測どおり、回転が上がる間は倍音が tr の山を横切って音色が動く
+    const nP = f => { const x = Math.min(22.99, Math.max(0, Math.log2(f / 1000) * 3 + 13)), i = Math.floor(x), u = x - i; return Math.pow(10, (D.noise[i] * (1 - u) + D.noise[i + 1] * u) / 10) * 3 / (0.2316 * f); };
+    const hp = new Float64Array(K), bs = new Float64Array(24), bn = new Float64Array(24);
+    for (let i = 0; i < K; i++) { const f = (i + 1) * D.fr; hp[i] = i < D.hk.length ? Math.max(Math.pow(10, D.hk[i] / 10) * 0.1, Math.pow(10, D.hk[i] / 10) - nP(f)) : 0; }
+    const q = f => Math.max(0, Math.min(23, Math.round(Math.log2(f / 1000) * 3 + 13)));
+    for (let i = 0; i < D.hk0; i++) { const b = q((i + 1) * D.fr); bs[b] += hp[i]; bn[b]++; }
+    this.tr = new Float64Array(24); let last = 0;
+    for (let b = 0; b < 24; b++) if (bn[b]) last = this.tr[b] = Math.sqrt(2 * bs[b] / bn[b]); else this.tr[b] = -1;
+    //   測った範囲（hk の終わり）より上は hi=[1kHz, 1.26kHz 帯の倍音列の量 dB] で弱く続ける。倍音の無い帯域は隣で補う
+    if (D.hi) D.hi.forEach((d, j) => { const b = 13 + j; if (this.tr[b] < 0 && K) this.tr[b] = Math.sqrt(2 * Math.pow(10, d / 10) / Math.max(1, 0.2316 * OCT24[b] / D.fr)); });
+    for (let b = 0; b < 24; b++) if (this.tr[b] < 0) { let l = b, r = b; while (l >= 0 && !(this.tr[l] > 0)) l--; while (r < 24 && !(this.tr[r] > 0)) r++; this.tr[b] = b > 15 ? 0 : l >= 0 && r < 24 ? Math.sqrt(this.tr[l] * this.tr[r]) : l >= 0 ? this.tr[l] * 0.7 : r < 24 ? this.tr[r] * 0.7 : 0; }
+    let ph = 0; for (let i = 0; i < K; i++) {
+      const f = (i + 1) * D.fr, A = this.eAmp(f), h2 = CpSynth.hh(i * 29 + 7 + D.fr * 100 | 0);
+      this.dk[i] = i < D.hk0 ? (A > 1e-9 ? Math.min(8, Math.sqrt(2 * hp[i]) / A) : 0) : 0.6 + 0.8 * CpSynth.hh(i * 13 + 5); ph += (h2 - 0.5) * (D.disp || 6.3); this.ps[i] = ph; }
+    this.ln = (D.lines || []).map(([f, dB, fol, am]) => ({ f, a: Math.SQRT2 * Math.pow(10, dB / 20), fol, am: am || 0, p: 0, w: 0 }));
+    this.th = 0; this.tick = 0; this.w = 0; this.w2 = 0; this.rv = 1; this.rt = 1; this.age = 0; this.pul = 0; this.lastC = -1; this.clk = 0; this.wasP = 0; this.env = 0;
+    this.kPul = Math.exp(-1 / (this.sr * (D.pul || 0.012))); this.fk = NoiseBank.svf(1900, 1.6, this.sr); this.fk2 = NoiseBank.svf(420, 3, this.sr);
+  }
+  static hh(i) { let x = (i * 374761393 + 668265263) | 0; x = Math.imul(x ^ (x >>> 13), 1274126177); x ^= x >>> 16; return (x >>> 0) / 4294967296; }
+  bp(b, x) { const v3 = x - b.i2, v1 = b.a1 * b.i1 + b.a2 * v3, v2 = b.i2 + b.a2 * b.i1 + b.a3 * v3; b.i1 = 2 * v1 - b.i1; b.i2 = 2 * v2 - b.i2; return v1 * b.k; }
+  /* 帯域の形 tr（周波数に固定）を周波数 f で読む */
+  eAmp(f) { const x = Math.log2(f / 1000) * 3 + 13; if (x >= 23) return 0; if (x < 0) return this.tr[0]; const i = Math.min(22, Math.floor(x)), u = x - i; return this.tr[i] * (1 - u) + this.tr[i + 1] * u; }
+  /* 1サンプル。c.cp=回転比, c.cpP=通電, c.cpL=負荷（圧縮） */
+  sample(c, kind) {
+    if (kind !== this.kind) this.setKind(kind);
+    const D = this.D, r = c.cp, sr = this.sr, P = c.cpP > 0.5 ? 1 : 0;
+    if (P !== this.wasP) { if (P) { this.clk = D.click || 0; this.age = 0; } this.wasP = P; }   // 接触器の投入「カチッ」
+    let y = 0;
+    if (this.clk > 1e-4) { const n = this.rand(); y += (this.bp(this.fk, n) * 2 + this.bp(this.fk2, n) * 1.2) * this.clk; this.clk *= Math.exp(-1 / (sr * 0.012)); }
+    if (r < 2e-3) return y * D.g;
+    if (--this.tick <= 0) {   // 128サンプルごとに係数を更新（その間は直線でつなぐ）
+      const N = this.tick = 128, dt = N / sr; this.age += dt;
+      this.w2 += (this.rand() - this.w2) * 0.06; this.w = this.w2 * 0.012 * (D.wob === undefined ? 1 : D.wob);   // 回転のふらつき ±0.3%（負荷の脈動・電源）
+      const ld = c.cpL, lf = (0.5 + 0.5 * ld) * (0.88 + 0.12 * Math.min(1, this.age / 20)), sp = Math.pow(Math.min(1, r), D.pw || 1.2);   // 負荷が掛かる前・圧が低い間は弱い。回転の力は速さとともに増える
+      this.lf = lf; this.sp = sp;
+      const fr = D.fr * r;
+      for (let i = 0; i < this.K; i++) {
+        this.dv[i] += (this.rand() * 0.9 - this.dv[i]) * 0.035;   // 倍音ごとのゆっくりした強弱（弁の当たり方が毎回違う）
+        const f = (i + 1) * fr, A = f > sr * 0.42 ? 0 : this.eAmp(f) * this.dk[i] * (1 + this.dv[i] * 2.2) * lf * sp, a = A * Math.cos(this.ps[i]), b = A * Math.sin(this.ps[i]);
+        this.da[i] = (a - this.ca[i]) / N; this.db[i] = (b - this.cb[i]) / N;
+      }
+    }
+    this.th += D.fr * r * (1 + this.w) / sr; if (this.th >= 1) this.th -= Math.floor(this.th);
+    const nC = D.cyl.length, k = Math.floor(this.th * nC) % nC;
+    if (k !== this.lastC) { this.lastC = k; this.pul = D.cyl[k] * (1 + 0.22 * this.rand()); this.rt = 1 + 0.13 * this.rand(); }   // 気筒が吐き出すたびに弁の雑音が立つ。行程ごとに強さがばらつく
+    this.rv += (this.rt - this.rv) * 0.002;
+    if (this.K) {   // 倍音列: e^{i2πθ} のべき乗の漸化式で sin/cos を作る
+      const x = 6.283185307179586 * this.th, c1 = Math.cos(x), s1 = Math.sin(x), ca = this.ca, cb = this.cb, da = this.da, db = this.db; let cc = c1, ss = s1, s = 0;
+      for (let i = 0; i < this.K; i++) { s += (ca[i] += da[i]) * cc - (cb[i] += db[i]) * ss; const t = cc * c1 - ss * s1; ss = cc * s1 + ss * c1; cc = t; }
+      y += s * this.rv;
+    }
+    this.pul *= this.kPul; this.env += (this.pul - this.env) * 0.02;
+    const m = D.mod || 0, lf = this.lf, sp = this.sp;
+    y += this.nb.sample() * lf * sp * (1 - m * 0.45 + m * 1.6 * this.env) * (0.7 + 0.3 * this.rv);
+    for (const l of this.ln) { const f = l.fol ? l.f * r * (1 + this.w) : l.f; l.p += f / sr; l.p -= Math.floor(l.p); y += Math.sin(6.283185307179586 * l.p) * l.a * (l.fol ? sp * (0.55 + 0.45 * lf) : c.cpP) * (1 + l.am * (this.rv - 1) * 4); }
+    return y * D.g;
+  }
+  /* 形式ごとの定義。fr=クランク（ローター）の回転[Hz]、cyl=1回転内の気筒の強さ（弁の雑音の強弱）、mod=雑音の1回転ごとの強弱、lines=[[Hz, dB, 1=回転に比例/0=電源で一定], …]、click=投入時の接触器、pg=停止後の排気の帯域（'hi'=除湿装置の「シュー」/'lo'=ドレンの「ボシュッ」）、g=音量 */
+  static defs() { return CpSynth._D || (CpSynth._D = {
+    // MH3064A-C3000（EF64 1000番台の機関車、4Y4PFncci5Y の 8〜18秒）。クランク 13.70Hz の2・3・6次で「ドコドコ」、弁は 4〜5kHz の「シャカシャカ」
+    loco: { fr: 13.7, cyl: [1, 0.72], hk: [-58, -57, -56, -56, -54, -44, -46, -34, -37, -35, -24, -22, -26, -26, -21, -25, -20, -12, -20, -15, -22, -19, -20, -13, -25, -15, -20, -17, -20, -17, -24, -25, -25, -22, -22, -25, -22, -34, -34, -30, -34, -34, -34, -42, -38, -42, -41, -36, -42, -39, -43, -41, -36, -37, -40, -35, -39, -40, -37],
+      hi: [-19, -12], noise: [-52, -50, -46, -40, -36, -26, -25, -19, -17, -15, -16, -26, -25, -19, -15, -14, -15, -17, -15, -10, -8, -15, -15, -18], mod: 0.25, wob: 1, click: 0.5, pg: 'lo', g: 0.3 },
+    // C-2000M 系・三相交流（205系 gKhfbMe1ekg の 10〜40秒）。クランク 13.19Hz、751Hz（57次）の線が耳につく「ガガガガ」
+    acRecip: { fr: 13.19, cyl: [1, 0.6], hk: [-48, -48, -48, -35, -27, -28, -30, -31, -26, -22, -30, -30, -18, -25, -27, -25, -29, -15, -17, -22, -25, -16, -28, -25, -24, -14, -18, -22, -28, -24, -19, -27, -32, -29, -37, -25, -33, -34, -33, -35, -28, -37, -30, -34, -27, -24, -25, -23, -27, -19, -26, -21, -27, -29, -23, -18, -10, -15, -21, -26, -24, -18],
+      hi: [-20, -24], noise: [-41, -37, -33, -28, -18, -20, -20, -14, -15, -16, -20, -13, -13, -18, -20, -21, -18, -19, -24, -20, -17, -12, -11, -14], mod: 0.55, wob: 1, click: 0.45, pg: 'lo', g: 0.24 },
+    // C-2000M・直流電動機の歯車直結（小田急の旧型用 vIlydsDgYXQ）。クランク 12.68Hz、中低域が厚い「ドドドド」。60Hz 以下は周りの騒音と見て下げた
+    dcRecip: { fr: 12.68, cyl: [1, 0.55], hk: [-43, -34, -31, -28, -21, -19, -20, -25, -21, -20, -13, -19, -22, -19, -26, -16, -19, -16, -20, -20, -22, -23, -20, -17, -22, -19, -24, -25, -25, -30, -31, -27, -33, -27, -30, -27, -33, -33, -31, -34, -32, -34, -35, -36, -34, -31, -34, -30, -34, -32, -35, -34, -30, -34, -35, -35, -35, -34, -33],
+      hi: [-32, -36], noise: [-30, -24, -17, -17, -12, -8, -11, -13, -11, -17, -18, -17, -17, -21, -25, -26, -28, -27, -23, -22, -19, -18, -20, -23], mod: 0.6, wob: 1.4, click: 0.6, pg: 'lo', g: 0.28 },
+    // VV180-T 系オイルフリー（k3pPkgKLPAA の 9〜28秒）。4極電動機直結 29.38Hz、19・22・25次（558・646・734Hz）の線が並ぶ「ブーーン／ガー」。60Hz 未満の雑音は周りの騒音と見て下げた
+    oilFree: { fr: 29.38, cyl: [1, 0.85, 0.7], hk: [-44, -13, -24, -17, -20, -23, -27, -20, -16, -21, -21, -25, -28, -28, -23, -28, -24, -25, -19, -21, -30, -15, -20, -25, -14, -30, -24, -22, -28, -30, -20, -27, -25, -27],
+      hi: [-22, -25], noise: [-32, -28, -25, -18, -18, -18, -14, -13, -12, -14, -15, -18, -17, -16, -19, -17, -15, -14, -14, -10, -14, -20, -22, -27], mod: 0.35, wob: 0.35, click: 0.3, pg: 'hi', g: 0.21 },
+    // スクリュー RWS20（E531系・E233系、8CH2YHs1_4Y の 18〜34秒）。ローターの線 360Hz とその倍音・歯の線 1280Hz が一定に鳴る「ウィーーン」。行程の脈動は無い
+    screw: { fr: 60, cyl: [1], noise: [-30, -26, -20, -16, -13, -15, -13, -10, -10, -14, -19, -14, -14, -15, -12, -16, -20, -20, -22, -21, -21, -21, -25, -26],
+      lines: [[360, -8.5, 1, 0.4], [1280.6, -13.5, 1, 0.5], [116.1, -19, 1, 0.3], [720, -24, 1, 0.4], [811.9, -28, 1, 0.4], [1080, -26, 1, 0.4], [2400, -33, 1, 0.5], [2520, -33, 1, 0.5], [2640, -30, 1, 0.5]], mod: 0, wob: 0.15, click: 0.3, pg: 'hi', g: 0.18, pw: 1.8 },
+    // スクロール MBU1600（uydPcdaGjU0 の 20〜60秒）。旋回 58.97Hz（2極電動機直結）の8・10・12・23次と、2.2〜2.8kHz に約60Hz おきに並ぶ高い線。静かな「ブーン＋キーン」
+    scroll: { fr: 58.97, cyl: [1], hk: [-29, -15, -20, -22, -25, -27, -28, -19, -27, -26, -31, -25, -30, -28, -28, -33, -32, -32, -32, -38, -31, -32, -29],
+      hi: [-24, -30], noise: [-37, -33, -25, -22, -13, -10, -9, -11, -15, -14, -15, -17, -14, -16, -15, -14, -14, -12, -15, -13, -15, -18, -14, -23],
+      lines: [[187.5, -15, 1, 0.3], [255.2, -19.5, 1, 0.3], [2235.4, -23.1, 1, 0.4], [2416.3, -23.7, 1, 0.4], [2475.2, -30.6, 1, 0.4], [2534.2, -27.5, 1, 0.4], [2595.3, -26.1, 1, 0.4], [2654.3, -28.8, 1, 0.4], [2715.1, -27.6, 1, 0.4], [2771.5, -31.9, 1, 0.4]], mod: 0, wob: 0.12, click: 0.25, pg: 'hi', g: 0.15, pw: 1.8 },
+    // EH200 形（i-0gcl7keBo の 28〜38秒）。型式の資料は無いが、27.25Hz の3次 82Hz（3気筒の吐出）と 25・27次（681・736Hz）が強い「ドゥルルル」。床下でなく機器室にあり太い
+    locoAc: { fr: 27.25, cyl: [1, 0.9, 0.8], hk: [-21, -26, -7, -14, -20, -21, -22, -26, -25, -20, -22, -29, -20, -21, -16, -19, -20, -22, -29, -20, -16, -27, -20, -21, -14, -19, -13, -24, -24, -20, -26, -29, -23, -22, -24, -25, -30, -24, -33, -29, -27, -37, -27, -22],
+      hi: [-22, -26], noise: [-35, -32, -20, -17, -19, -19, -19, -19, -20, -18, -17, -15, -13, -17, -16, -17, -19, -20, -22, -20, -20, -17, -12, -14], mod: 0.35, wob: 0.5, click: 0.5, pg: 'hi', g: 0.3 },
+  }); }
+}
+/* ---- 機関車の送風機（ブロアー）の音 FanSynth（2026-12-31 作り直し）。EF64形0番台・1000番台・EH200形。
+ *  旧版との違い: 線を1本ずつ別々に揺らすのをやめ、「機械1台＝回転の位相1つ＋その整数倍の線（次数）」にした。同じ機械の線は一緒に揺れ、別の機械の線とは回転差でうなる。
+ *  線の強さ・回転数・雑音の表は YouTube の実車録音をページ内で測った値（音声は保存していない）: EF64-0 [wdt_fUuYAHI]、EF64-1000 [7gFtF-FxfMw]（EF64-1004＋1045 の重連。1両ぶんとして1台目の線だけを使う）、EH200 [i-0gcl7keBo]
+ *  M=機械 { f: 全速の軸回転[Hz], k: 回転比の群(0〜2=bw0〜bw2), L: [[次数, dB(その群の音全体=0dB)]…], S: 電動機スロットの線 [[次数, dB]…]（電磁音なので回転比の1.5乗。羽根の線 L は3.5乗） }
+ *  N=広帯域の雑音 { bank: 1/3オクターブの表(50Hz〜10kHz, 線を除く), k: 群の一覧, g: 群の音量[dB], lp・hp: 前段の2次フィルタの折れ点[Hz], st: その段数(既定1) }（NoiseBank の帯域フィルタだけでは裾が緩く、急に落ちる高域・低域が表より大きく残る。
+ *  先に大まかな傾きを付け、残りを NoiseBank で合わせる） ---- */
+class FanSynth {
+  constructor(sr) { this.sr = sr; this.kind = 0; this.D = null; this.seed = 424243; }
+  rand() { let x = this.seed; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.seed = x >>> 0; return this.seed / 4294967296 * 2 - 1; }
+  static defs() {
+    return {
+      // EF64形0番台: 羽根16枚相当の機械（8次＝半分の成分もある）が少しずつ違う回転で並ぶ。軸 34.5〜41Hz の低いうなり、565/630/646/653Hz の並びのうなりが「グォー」の正体
+      1: { gk: [0], M: [
+        { f: 40.39, k: 0, L: [[1, -20], [8, -13], [16, -11], [24, -21], [32, -29], [48, -36]] },
+        { f: 35.56, k: 0, L: [[1, -14], [8, -15], [14, -22], [16, -22], [20, -21], [24, -19]] },
+        { f: 35.34, k: 0, L: [[16, -15], [24, -24]] },
+        { f: 39.37, k: 0, L: [[16, -8], [24, -22], [40, -36], [48, -40]] },
+        { f: 40.84, k: 0, L: [[1, -17], [16, -9], [24, -22], [40, -36], [48, -40], [64, -43]] }],
+        N: [{ k: [0], g: 0, lp: 2000, bank: [-24.5, -19.5, -18, -20.5, -23.5, -21, -15, -14, -13.5, -14.5, -15.3, -13.5, -14.5, -17.5, -20, -23.5, -27, -29.5, -31, -33.5, -36, -38, -40, -43] }],
+        res: [[710, 9, 5], [240, 7, 4]] },   // 機体の共振 [Hz, Q, dB]: 惰性で下がる線が 710Hz・240Hz を横切るとき強まる（同じ録音）
+      // EF64形1000番台: 電動機用 MH3084（軸 31.18Hz。12・15次の羽根の音と、88〜144次の電動機スロットの「ヒュー」）＋抵抗器用 MH3085（181.6Hz）。
+      //   抵抗器用の起動の約10秒後に 238.8Hz の列が加わる（録音のとおり。別の送風機か後ろの機関車かは不明 → 1つの群として入れた）
+      2: { gk: [0, 10.6, 10.6], M: [
+        { f: 31.18, k: 0, L: [[12, -17], [15, -20], [48, -32], [49, -36]], S: [[88, -32], [92, -20], [93, -38], [96, -37], [99, -40], [100, -31], [104, -34], [108, -26], [120, -42], [124, -37], [127, -35], [132, -44], [140, -35], [144, -40]] },
+        { f: 181.6, k: 1, L: [[1, -7]] },
+        { f: 238.6, k: 2, L: [[1, -6], [2, -11], [3, -15], [4, -28]] }],
+        N: [{ k: [0], g: 0, lp: 2000, hp: 150, bank: [-42, -37, -32, -28.5, -23.5, -17.5, -16, -14.5, -12, -8.3, -8.7, -9, -9, -8.5, -12.5, -14, -16.5, -21.5, -22, -24, -29.5, -33, -34, -36.5] },
+          { k: [1], g: 10.6, lp: 2500, hp: 120, bank: [-37, -31.5, -26.5, -26, -23.5, -16, -11.5, -12, -14, -12.5, -10.5, -11, -11.5, -13.5, -16, -17, -18.5, -20.5, -23.5, -24.5, -26, -30.5, -33.5, -38.5] }], res: [] },
+      // 4: EH200形: 羽根の音 473Hz の列は 0.1% 違う回転の2台（約0.5〜1Hz のゆっくりしたうなり）、360Hz と 240.6Hz は別の群。軸回転は録音から決められないので羽根の音を1次とした
+      4: { gk: [0, 0, 0], M: [
+        { f: 473.1, k: 0, L: [[1, -19], [2, -27], [3, -30]] }, { f: 472.6, k: 0, L: [[1, -20], [2, -28], [3, -31]] },
+        { f: 360.4, k: 1, L: [[1, -17], [2, -30]] }, { f: 240.6, k: 2, L: [[1, -18], [2, -28]] }],
+        N: [{ k: [0, 1, 2], g: 0, lp: 7000, hp: 105, st: 2, bank: [-39, -37, -25, -15, -14, -8, -11, -10, -8.5, -12, -11, -13, -13, -12, -14, -16, -17, -17, -20, -22, -21, -18, -26, -33] }], res: [] },
+    };
+  }
+  setKind(k) {
+    if (k === this.kind) return; this.kind = k; const D = this.D = FanSynth.defs()[k] || null; if (!D) return;
+    const sr = this.sr, A = (dB, g) => Math.SQRT2 * Math.pow(10, (dB + g) / 20);
+    this.M = D.M.map(m => ({ f: m.f, k: m.k, ph: Math.abs(this.rand()), ws: 0, wf: 0, L: m.L.map(l => [l[0], l[1], 3.5]).concat((m.S || []).map(l => [l[0], l[1], 1.5]))
+      .map(([n, dB, e]) => ({ n, e, a: A(dB, D.gk[m.k]), p0: Math.abs(this.rand()), v: 0, g: 0, t: this.tr(m.f * n) })) }));
+    this.N = D.N.map((q, i) => ({ k: q.k, a: Math.pow(10, (q.g) / 20), ...this.noise(q, 90210 + 77 * i), g: 0, y1: 0, y2: 0 }));
+  }
+  noise(q, seed) {   // 前段（と全速のときの回転LP）の応答を引いた表で NoiseBank を合わせる
+    const sr = this.sr, W = f => Math.tan(Math.PI * Math.min(f, sr * 0.45) / sr), H = (f, c) => 1 / (1 + Math.pow(W(f) / W(c), 4)), lp = q.lp || 0, hp = q.hp || 0, st = q.st || 1, b = 1 - this.lpA(1);
+    const R = f => (1 - b) * (1 - b) / (1 - 2 * b * Math.cos(2 * Math.PI * f / sr) + b * b);
+    const nb = new NoiseBank(sr, seed).shape(q.bank.map((d, i) => { const f = OCT24[i]; return d - 10 * Math.log10(Math.pow((lp ? H(f, lp) : 1) * (hp ? 1 - H(f, hp) : 1), st) * R(f) * R(f)); }));
+    const pre = []; for (let i = 0; i < st; i++) for (const [c, hi] of [[lp, 0], [hp, 1]]) if (c) pre.push(Object.assign(NoiseBank.svf(c, Math.SQRT1_2, sr), { hi })); return { nb, pre };
+  }
+  lpA(R) { return 1 - Math.exp(-2 * Math.PI * Math.min(0.45 * this.sr, 20000 * Math.pow(R, 1.5)) / this.sr); }   // 回転比 R のときの1次LPの係数
+  static flt(b, x, hi) { const v3 = x - b.i2, v1 = b.a1 * b.i1 + b.a2 * v3, v2 = b.i2 + b.a2 * b.i1 + b.a3 * v3; b.i1 = 2 * v1 - b.i1; b.i2 = 2 * v2 - b.i2; return hi ? x - b.k * v1 - v2 : v2; }
+  /* 機体の共振の利得（振幅比）。全速の線の強さは録音の値そのものなので、鳴らすときは tr(今の周波数)/tr(全速の周波数) を掛ける */
+  tr(f) { let p = 1; for (const [f0, Q, dB] of this.D.res) { const x = Q * (f / f0 - f0 / f); p += (Math.pow(10, dB / 10) - 1) / (1 + x * x); } return Math.sqrt(p); }
+  reset() { if (!this.D) return; for (const m of this.M) for (const l of m.L) l.g = 0; for (const q of this.N) q.g = 0; }   // 鳴らない間に古い音量を残さない（鳴り直しの「ボッ」）
+  /* n サンプルを ch に足す。r=[群ごとの回転比], q0=起動中の風音の膨らみ, lv=音量 */
+  block(ch, n, r, q0, lv) {
+    const D = this.D; if (!D) return; if (lv <= 0 || Math.max(r[0], r[1], r[2]) < 1e-3) { this.reset(); return; }
+    const sr = this.sr, TAU = 6.283185307179586, T = n / sr, G = lv * FanSynth.OUT[this.kind], ks = Math.exp(-T / 3), kf = Math.exp(-T / 0.3), kv = Math.exp(-T / 1.5), U = Math.sqrt(3);
+    for (const m of this.M) {
+      const R = Math.max(0, r[m.k]); if (R < 1e-3) { for (const l of m.L) l.g = 0; continue; }
+      // 回転のゆらぎ（機械ごと。全部の次数が一緒に動く）: ゆっくり 0.06%（時定数3秒）＋速い 0.02%（0.3秒）
+      m.ws = m.ws * ks + 0.0006 * U * Math.sqrt(1 - ks * ks) * this.rand(); m.wf = m.wf * kf + 0.0002 * U * Math.sqrt(1 - kf * kf) * this.rand();
+      const f = m.f * R * (1 + m.ws + m.wf), dp = f / sr;
+      for (const l of m.L) {
+        l.v = l.v * kv + U * Math.sqrt(1 - kv * kv) * this.rand();   // 線ごとの強さのゆらぎ（標準偏差 約1dB、時定数1.5秒）
+        const fl = f * l.n, g1 = fl > sr * 0.45 ? 0 : l.a * G * Math.pow(R, l.e) * (1 + 0.115 * l.v) * (D.res.length ? this.tr(fl) / l.t : 1), g0 = l.g, dg = (g1 - g0) / n; l.g = g1;
+        if (g0 < 1e-7 && g1 < 1e-7) continue;
+        let p = m.ph * l.n + l.p0; p -= Math.floor(p); const d = dp * l.n; for (let i = 0; i < n; i++) { p += d; if (p >= 1) p -= 1; ch[i] += Math.sin(TAU * p) * (g0 + dg * i); }
+      }
+      m.ph += dp * n; m.ph -= Math.floor(m.ph);
+    }
+    for (const q of this.N) {   // 風の雑音: 強さは回転比の3.5乗（群の電力の平均）、回転が低いほど高域から先に消える（1次LP 2段、折れ点 20kHz×比^1.5。全速ではほぼ素通し）
+      let e = 0, R = 0; for (const k of q.k) { const x = Math.max(0, r[k]); e += Math.pow(x, 7); R = Math.max(R, x); } const g1 = Math.sqrt(e / q.k.length) * q.a * G * q0, g0 = q.g, dg = (g1 - g0) / n; q.g = g1; if (g0 < 1e-7 && g1 < 1e-7) continue;
+      const a = this.lpA(R); let y1 = q.y1, y2 = q.y2;
+      for (let i = 0; i < n; i++) { let x = q.nb.sample(); for (const b of q.pre) x = FanSynth.flt(b, x, b.hi); y1 += a * (x - y1); y2 += a * (y1 - y2); ch[i] += y2 * (g0 + dg * i); } q.y1 = y1; q.y2 = y2;
+    }
+  }
+}
+FanSynth.OUT = { 1: 0.42, 2: 0.19, 4: 0.42 };   // 全速の音量（形式ごと。旧版と同じ大きさに合わせた: 他の音とのつり合いを変えない）
+/* ===== RailCore: 実時間DSPコア（AudioWorklet / ScriptProcessor / Node テスト共通）=====
  * 議論の結論（電力変換担当×音響担当）に基づく音源式:
  *   y_mag = H_frame * [ 2Re(I1*·i_r) + kq·|i_r|^2 ]
  *   i_r  = (v_PWM − v_ref) を 1/(R+sLσ) で積分したリプル電流ベクトル（αβ）
  *   v_PWM: 3相コンパレータ（2/3レベル）の出力を PolyBLEP で帯域制限
  * 出力5ch: 0=モータ磁気音 1=インバータ近接音(線間電圧) 2=機械音(歯車/ファン/スロット) 3=軌道音(転動/継目/風) 4=ブレーキ・空気系
- *   7ch で呼ぶとステレオ（ブラウザはこちら）: 0=磁気音L(群A) 3=軌道音L 5=磁気音R(群B) 6=軌道音R。5ch（Node テスト）なら磁気音は2群の和
- * ブレーキ音はBC圧(ブレーキシリンダ圧)とその変化率から生成: 込め/緩め排気・制輪子摩擦・鳴き・停止直前のきしみ・停止衝撃・空気圧縮機
+ *   8ch で呼ぶとステレオ（ブラウザはこちら）: 0=磁気音L(群A) 3=軌道音L 4=ブレーキ・空気L 5=磁気音R(群B) 6=軌道音R 7=ブレーキ・空気R。5ch（Node テスト）なら磁気音は2群の和
+ * ブレーキ音は指令圧と車速から物理モデル（core/brake-core.js の BrakeSynth）で生成: 込め/緩め排気・制輪子摩擦・鳴き・停止直前のきしみ・停止衝撃・空気圧縮機
  */
 class RailCore {
   constructor(sr) {
     this.sr = sr;
     // --- ブロック補間するパラメータ（t=目標 / c=現在値）
-    const z = { f1: 0, a: 0, fc: 1000, I: 0, gate: 0, flx: 0, rps: 0, vms: 0, torq: 0, regen: 0, bc: 0, hA: 0, hR: 0, hB: 0, hE: 0, cp: 0, cpP: 0, cpL: 0, hP: 0, wrps: 0, dcI: 0, fch: 0, bw0: 0, bw1: 0, bwq0: 1, dcF: 1, chD: 0, chA: 0, chHz: 300, swa: 0, swf: 1050 };
+    const z = { f1: 0, a: 0, fc: 1000, I: 0, gate: 0, flx: 0, rps: 0, vms: 0, torq: 0, regen: 0, bc: 0, bcT: -1, hB: 0, hE: 0, cp: 0, cpP: 0, cpL: 0, hP: 0, wrps: 0, dcI: 0, fch: 0, bw0: 0, bw1: 0, bw2: 0, bwq0: 1, dcF: 1, chD: 0, chA: 0, chHz: 300, swa: 0, swf: 1050 };
     this.t = Object.assign({}, z); this.c = Object.assign({}, z);
     // --- 離散パラメータ
     this.mode = 0;     // 0=非同期 1=同期 2=1パルス
@@ -241,6 +658,7 @@ class RailCore {
     this.krA = 0;    // 非同期(mode 0)だけの kr（0=kr を使う）。形式ごと（preset.krAsync）。同期/1P の線の比（上の kr の掃引）を変えずに 2fc±2f1・4fc±2f1 の側帯だけ強める（16000系）
     this.magK = 1;   // PWM 由来の電磁力の倍率（形式ごと。preset.magLv）。うなり(hum/pm6)には掛けない
     this.gh2 = 0.4; this.gh3 = 0.2;   // 歯車のかみ合い 2・3次の振幅（1次比）。形式ごと（preset.gearH, VEH.coreSet が毎回送る）
+    this.fan = new FanSynth(sr); this.bwR = [0, 0, 0]; this.motL = null; this.swLn = null; this.swPs = [0, 0, 0, 0];
     this.swPh = 0;   // 起動前の励磁音の位相（t.swa=振幅, t.swf=周波数。交流機の VEH.step は毎回送り、preset.pmStart の形式だけ swa>0。直流機の step は送らないので VEH.coreSet が形式選択のたびに swa 0 を送る）
     this.cm = 0;       // 零相電圧(コモンモード)の混入量。GTOは0.3（KATO京急で fc の線）。IGBTは実車録音(E233 YouTube 2本)で低速の fc 帯が無いので0
     this.blep = 1;     // PolyBLEP 有効
@@ -269,10 +687,10 @@ class RailCore {
     // 転動音（2026-11-03 物理モデル化）: 粗さ→接触フィルタ→軌道の応答（Thompson "Railway Noise and Vibration" の TWINS を簡略化）
     //   粗さ: 波長 λ の凹凸が周波数 v/λ で接触点を揺らす。粗さ振幅 ∝ λ（λ < 8cm）なので接触点の速度は v/0.08 以上で平坦（rp の1次HP）
     //   接触フィルタ: 接触面（長さ約1.5cm）より短い波長は平均されて効かない → v/λc で 24dB/oct の LP（速いほど明るい）
-    //   軌道の応答: 低い周波数ではレールがまくらぎと一体で動き放射効率も低い（600Hz・Q1.2 の2次HP、300Hz で約 −12dB）。pinned-pinned 共振 約1kHz、車輪の固有振動 2〜4kHz は接触フィルタの利得で駆動
+    //   軌道の応答: 低い周波数ではレールがまくらぎと一体で動き放射効率も低い（TRK_HP の2次HP Q1.2。2026-11-03 は 600Hz、2026-11-07 から 420Hz。旧値では 300Hz で約 −12dB）。pinned-pinned 共振 約1kHz、車輪の固有振動 2〜4kHz は接触フィルタの利得で駆動
     //   形は KATO サウンドカード 22-205-1（レールジョイント音, 客室録音）の 1/3oct に合わせた: 630〜800Hz の山、125Hz で −30dB、1.6kHz で −22dB（2026-11-03 解析）
     this.wheel = 0.86; this.seed7 = 31337;
-    const mkR = k => ({ rp: 0, cf1: this.svf(800, 0.71), cf2: this.svf(800, 0.71), hp: this.svf(600 * k, 1.2), pp: this.svf(1050 * k, 4), w1: this.svf(2150 * k, 9), w2: this.svf(3400 * k, 12) });
+    const mkR = k => ({ rp: 0, cf1: this.svf(800, 0.71), cf2: this.svf(800, 0.71), hp: this.svf(RailCore.TRK_HP * k, 1.2), pp: this.svf(1050 * k, 4), w1: this.svf(2150 * k, 4), w2: this.svf(3400 * k, 12) });
     this.rS = mkR(1); this.rSR = mkR(0.97); this.rP70 = RailCore.rollPow(70 / 3.6 / 0.08, 70 / 3.6 / RailCore.LC);
     this.wPh = Float64Array.from([0, 0.37, 0.61, 0.83]); this.wAm = 1; this.slpPh = 0;   // 車輪1回転のうねり（4軸）、まくらぎ通過の位相
     // 継目の打撃（2026-11-03 物理モデル化）: 車輪ごとに 車輪(ばね下)–Hertz接触–レール–パッド–まくらぎ–道床 の3自由度を1サンプルずつ積分（jStep）。
@@ -281,26 +699,34 @@ class RailCore {
     //   共振の周波数・Q は KATO 22-205-1 の打撃のスペクトルの山と減衰時間（−20dB まで 低域 60〜90ms、中域 45ms、2.6kHz 94ms）から（2026-11-03 解析）
     //   継目ごとの個性（α・段違い・左右レールのずれ）は継目番号のハッシュ → 同じ継目は全軸が同じ音、継目ごとに違う音。速度依存は物理から出る（衝突速度 ≈ 2αv）
     // 2026-11-04: 客室録音（[C] lJAeB7oUcik, dMvZjCbaMdE, QKtMpbVcnRc, BMgU-MiT0DY）の床の唸りの山は 63〜80Hz、アプリは継目の P2 力（約41Hz）で 39Hz 帯が +8dB・63〜157Hz が −6dB
-    //   → 体へ入る接触力に 4次 HPF JHP（jHP・jHP2。台車の1次ばねは約41Hz の P2 力をよく遮る）、最低次の体のモード 68Hz(Q6) を 76Hz(Q5) へ上げて量を JB_LOW に。KATO の減衰時間（低域 60〜90ms）は 122Hz 以上のモードが担うので変えない
-    const JB_LOW = 0.4, JHP = 60;
-    const body = [[76, 5, JB_LOW], [122, 14, 2.5], [248, 20, 2.6], [364, 20, 0.9], [500, 24, 0.45], [636, 30, 0.5]], ring = [[1050, 60, 0.8], [1890, 120, 4], [2640, 340, 18], [3550, 300, 30]];
-    const mk = (L, k) => L.map(m => Object.assign(this.svf(m[0] * k, m[1]), { g: m[2], q: m[1], f0: m[0] * k }));
-    this.jB = mk(body, 1); this.jBR = mk(body, 1.02); this.jR = mk(ring, 1); this.jRR = mk(ring, 1.035);
-    this.jHits = []; this.jIdle = 1e9; this.jLP = this.svf(300, 0.71); this.jLPR = this.svf(300, 0.71); this.jHP = this.svf(JHP, 0.7); this.jHPR = this.svf(JHP, 0.7); this.jHP2 = this.svf(JHP, 0.7); this.jHP2R = this.svf(JHP, 0.7); this.fRolH = this.svf(55, 0.7); this.fRolHR = this.svf(55, 0.7); this.fRolL = this.svf(250, 0.7); this.fRolLR = this.svf(250, 0.7); this.fWindH = this.svf(2000, 0.6); this.fWindHR = this.svf(2000, 0.6);   // 体へは1次ばね・台車枠を伝わる間に高い成分が落ちる（2次LP 300Hz）
+    //   → 体へ入る接触力に 4次 HPF JHP（jHP・jHP2。台車の1次ばねは約41Hz の P2 力をよく遮る）、最低次の体のモード 68Hz(Q6) を 76Hz(Q5) へ上げて量を JB_LOW に。KATO の減衰時間（低域 60〜90ms）は 122Hz 以上のモードが担うので変えない（2026-11-07 に実車の客室録音に合わせて体の共振を作り直した。下の body のコメント）
+    // 2026-11-07 実車の客室録音（YouTube 209系 xs4OjomGVqk・211系 V4oXTOQNDVA の継目 91・109打撃の同期平均）に合わせて作り直し:
+    //   録音の打撃は 250Hz が山（125Hz −6〜−9dB、500Hz −1〜−5dB、1kHz −5〜−10dB、2kHz −9〜−15dB）の短い「ゴトッ」で、音程のある「ポン」は無い（1/12oct の山は周囲比 5〜7dB）。
+    //   旧版（KATO 22-205-1 に合わせた 122Hz Q14・248Hz Q20 の体、Q60〜340 の環）は 125Hz が山で長く鳴り、継目の音の平均が転動音より大きかった（客室 70km/h の 500Hz〜1kHz 帯）。
+    //   → 体の共振を 125〜480Hz・Q9 に（250Hz が最大）、接触力の HPF を 60→100Hz（41Hz の P2 力と 76Hz の最低次を弱く）、環の Q を 12〜20 に下げて「チーン」と残らないように。
+    //   換算 JB・JR（process 内）も下げた。結果（客室 70km/h・E233、検証/render_scene.js＋mix_scene.py）: 打撃の山 250Hz、低域（40〜250Hz）包絡の 99%−中央値 7.8dB（録音 8.5〜10。ただし継目なしでも転動の揺らぎで 7.2dB あり、この帯域は継目の目立ちを測りにくい）、同期平均の山 +9dB、1/12oct の山 5.2dB、飽和前のピーク 1.76
+    const JB_LOW = 0.1, JHP = 100, JLPF = 300;
+    const body = [[76, 5, JB_LOW], [125, 9, 0.2], [180, 9, 1.0], [250, 9, 2.3], [340, 9, 2.0], [480, 9, 1.3]], ring = [[1050, 12, 1.8], [1890, 15, 9], [2640, 20, 38], [3550, 20, 60]];
+    const mk = (L, k, ring) => L.map(m => Object.assign(this.svf(m[0] * k, m[1]), { g: m[2], q: m[1], f0: m[0] * k, ring }));
+    this.jB = mk(body, 1); this.jBR = mk(body, 1.02); this.jR = mk(ring, 1, 1); this.jRR = mk(ring, 1.035, 1);
+    this.jHits = []; this.jIdle = 1e9; this.jLP = this.svf(JLPF, 0.71); this.jLPR = this.svf(JLPF, 0.71); this.jHP = this.svf(JHP, 0.7); this.jHPR = this.svf(JHP, 0.7); this.jHP2 = this.svf(JHP, 0.7); this.jHP2R = this.svf(JHP, 0.7); this.fRolH = this.svf(55, 0.7); this.fRolHR = this.svf(55, 0.7); this.fRolL = this.svf(320, 0.7); this.fRolLR = this.svf(320, 0.7); this.fWindH = this.svf(2000, 0.6); this.fWindHR = this.svf(2000, 0.6);   // 体へは1次ばね・台車枠を伝わる間に高い成分が落ちる（2次LP 300Hz）
+    // 2026-11-06 リアル化（軌道音）: 車体の床の共振・粗さの場所ごとの差・内装のビビり・分岐器・ロングレールの接着絶縁継目・風の息（process 内のコメント）
+    const FB = RailCore.FLOOR, mkF = k => FB.map(m => Object.assign(this.svf(m[0] * k, m[1]), { g: m[2] }));
+    this.flB = mkF(1); this.flBR = mkF(1.03);
+    // 2026-12-31 継目の広帯域の打撃（hitSample のコメント）
+    const mkH = k => RailCore.HITB.map(m => Object.assign(this.svf(m[0] * k, 0.9), { g: m[1] }));
+    this.hitB = mkH(1); this.hitBR = mkH(1.03); this.hitQ = []; this.hitE = new Float64Array(4); this.hitP = new Float64Array(2); this.hitN = 0; this.seed12 = 975313; this.hY = 0; this.hYR = 0; this.hitKF = Math.exp(-1 / (sr * 0.012)); this.hitKS = Math.exp(-1 / (sr * 0.06)); this.hitKP = Math.exp(-1 / (sr * 0.00025));
+    const mkQ = () => ({ y: 0, k: 1 - Math.exp(-2 * Math.PI * RailCore.CAR_FC / sr), b: this.svf(60, 1) }); this.inCar = 0; this.carG = RailCore.CAR_G; this.fqL = mkQ(); this.fqR = mkQ();   // 客室・運転台の床越しの音（floorEQ）
+    this.rattle = 0; this.turnout = 0; this.rtQ = []; this.rtC = []; this.rtE = new Float64Array(5); this.seed10 = 55555; this.seed11 = 86420;
+    this.rtR = [[650, 25, 0.35], [1250, 8, 1], [1900, 10, 0.8], [2900, 12, 0.6], [4300, 10, 0.4]].map(m => Object.assign(this.svf(m[0], m[1]), { g: m[2] }));   // 内装の鳴り: 窓ガラス 650Hz（長く「ビリ」）、化粧板・網棚・吊り手 1.2〜4.3kHz（短い「カチャ」）
+    this.spJ = []; this.tMov = 0; this.tArr = 0; this.tBrk = 0; this.tOff = 30; this.tPow = 0; this.tYes = false; this.vPrev = 0; this.dec = 0; this.tCnt = 0; this.gNext = 0; this.tAbs = 0;
     this.fAmb = this.svf(380, 0.6); this.fAmbR = this.svf(380, 0.6); this.ambLp = 0; this.ambLpR = 0; this.ambRum = 0; this.ambRum1 = 0; this.ambPh = 0; this.ambPh2 = 0;
     this.fRumH = this.svf(55, 0.7); this.fHiss = this.svf(200, 0.7); this.pk0 = 0; this.pk1 = 0; this.pk2 = 0; this.seed8 = 246813;   // 2026-11-04: 車体の唸りの下限・空調の広帯域（ピンク雑音）。rand8 は専用乱数
-    // ブレーキ系フィルタ・状態
-    this.fHisA = this.svf(3000, 0.9); this.fHisR = this.svf(1500, 0.7); this.fHisR2 = this.svf(3800, 0.8); this.fHisR3 = this.svf(450, 0.5);
-    this.fFrM = this.svf(1600, 0.6); this.fFrL = this.svf(420, 1.0); this.fFrH = this.svf(3600, 1.0);
-    this.fCreak = this.svf(950, 5); this.fStop = this.svf(42, 3); this.fStopN = this.svf(160, 1.2); this.fCp = this.svf(700, 1.5);
-    this.fHisB = this.svf(1800, 0.8); this.fHisB2 = this.svf(3800, 0.8); this.fHisB3 = this.svf(450, 0.5); this.fHisE = this.svf(700, 0.6); this.fHisEL = this.svf(220, 0.9); this.fHisE2 = this.svf(1500, 0.7); this.fHisE3 = this.svf(3800, 0.8); this.fDisc = this.svf(3000, 1.2); this.frTick = 0;   // SVF は状態を持つので音ごとに別にする
-    this.brk = { brake: 'ecb', shoe: 'comp', clasp: 0, disc: 0.3 };   // 空気系の仕様（プリセットの air）
-    // 空気圧縮機: 形式（cpKind → RailCore.cpDefs）、クランク位相・打撃・弁のカタカタ・電動機・除湿装置の排気
-    this.cpKind = 'acRecip'; this.cpSetK = ''; this.cpCyl = -1; this.cpTh = 0; this.cpThP = 0; this.cpCl = 0; this.cpHp = new Float64Array(8); this.seed6 = 13579;
-    this.cpKTh = Math.exp(-1 / (sr * 0.045)); this.cpKCl = Math.exp(-1 / (sr * 0.01)); this.fCpC = this.svf(2200, 1.5); this.fCpA = this.svf(600, 0.9); this.fCpN = this.svf(1200, 0.7); this.fCpP = this.svf(2600, 0.7); this.fCpP2 = this.svf(900, 0.6);
-    this.squeal = [3270, 4830, 4980, 5580, 6150, 6300, 6680];     // 車輪の面外モード（鳴き周波数）。実車 211系の停車直前の鳴き線（J7Nx2qwMIP4）
-    this.sqA = 0; this.sqT = 0; this.sqI = 0; this.sqPh = 0; this.sqTimer = 0; this.sqLfo = 0; this.sqDrift = 0;
-    this.wph = 0; this.crPh = 0; this.stopImp = 0; this.stopEnv = 0; this.cpPh = 0; this.cpHum = 0; this.cpLp = 0;
+    this.bs = new BrakeSynth(sr);   // ブレーキ音（core/brake-core.js。鳴き・摩擦・きしみ・空気・停止の衝撃、左右2ch）
+    this.brk = { brake: 'ecb', shoe: 'comp', clasp: 0, disc: 0.3, sq: 1 };   // 空気系の仕様（プリセットの air）。sq=鳴きの出やすさ（2026-11-07。AIR_SPEC の sq）。set({brk}) を呼ばずにコアだけで鳴きを試すテスト用に初期値は 1（アプリは必ず coreSet の brk を渡す）
+    // 空気圧縮機: 形式 cpKind、運転音 cpS（core/cp-core.js）、停止後の排気の帯域
+    this.cpKind = 'acRecip'; this.cpSetK = ''; this.cpG = 0.6; this.seed6 = 13579; this.cpS = new CpSynth(sr); this.fCpP = this.svf(2600, 0.7); this.fCpP2 = this.svf(900, 0.6);
+    this.squeal = [4920, 4250, 6600, 4860, 4120, 7700, 4980, 4330];     // 車輪の面外モード（鳴き周波数）。2026-11-07 実車 211系の客室録音2本（ekYqAL_vhlk 4.86〜4.98kHz・6.6kHz / V4oXTOQNDVA 4.09〜4.34kHz・7.7kHz）。旧版は J7Nx2qwMIP4 の 3270〜6680Hz
     // 直流電動機（dc=1）: 電機子スロット高調波（4台・車輪径差）、界磁チョッパ、カム軸の段進め音
     this.dc = 0; this.dcPh = new Float64Array([0, 0.31, 0.57, 0.83]); this.chPh = 0; this.fchHz = 85; this.camEnv = 0;
     this.fCam = this.svf(2300, 2.5); this.fCamL = this.svf(320, 3);
@@ -321,69 +747,44 @@ class RailCore {
     return [[4, 0.85, 1.7], [8, 0.42, 0.3], [18, 0.35, 1.4], [42, 0.3, 0.9], [84, 0.08, 2.0], [2, 0.16, 0.2], [6, 0.2, 2.6], [14, 0.1, 0.8], [12, 0.08, 1.1]];
   }
   rand4() { let x = this.seed4; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.seed4 = x >>> 0; return this.seed4 / 4294967296 * 2 - 1; }
-  /* ---- ブロアー（送風機）音の定義。線=[周波数Hz(全速時), 絶対dB]、floor=広帯域の床(8192点FFT 1ビンあたりの中央値, dB)
-   *  絶対dB は YouTube 実車録音（0番台 wdt_fUuYAHI / 1000番台 7gFtF-FxfMw）をページ内で測定した値。−35dB の線 → 振幅 0.5 に対応させる。
-   *  1000番台の線は「周囲比」から 床＋比 で絶対値に換算（床は1/3oct帯域値−10log10(帯域内のビン数)）。---- */
-  static blowerDefs() {
-    return {
-      1: { main: [[38.9, -42], [285.6, -42], [324.7, -41], [497.9, -49], [567.5, -42], [630.2, -35], [650.2, -36], [712.5, -49], [853.3, -43], [944.6, -49],
-        [969.9, -51], [979.0, -49], [1123, -58], [1136, -57], [1293, -57], [1307, -58], [1574, -59], [1940, -66], [1959, -64], [1987, -69], [2042, -71], [2613, -72], [3148, -72]],
-        floor: -54, kind: 'lp' },
-      2: { main: [[462.5, -48], [2747, -64], [2827, -62], [2872, -50], [3122, -59], [3242, -62], [3367, -55], [3492, -69]], floor: -55, kind: 'bp',
-        res: [[397.5, -36], [842, -45], [897, -45]], resFloor: -46 },
-      // 3: 103系 主抵抗器ブロワ（地上線用の強制通風。レバーサ投入で「ゴゥーン」と回り、停車中も回る）。
-      //    録音での単独測定なし → EF64 0番台より約8dB小さく、低い広帯域主体（LP 300Hz）とした推定値。線は羽根通過の低い唸り
-      3: { main: [[49.5, -52], [99, -50], [148.5, -56], [297, -61]], floor: -62, kind: 'lp', lpHz: 300 },
-    };
-  }
+  /* ---- 送風機の音。機関車（blw 1=EF64形0番台, 2=1000番台, 4=EH200形）は core/fan-core.js の FanSynth。ここに残すのは 3: 103系の主抵抗器ブロワだけ
+   *    （地上線用の強制通風。レバーサ投入で「ゴゥーン」と回り、停車中も回る。録音での単独測定なし → EF64 0番台より約8dB小さく、低い広帯域主体（LP 300Hz）とした推定値。線は羽根通過の低い唸り）
+   *    線=[周波数Hz(全速時), 絶対dB]（−35dB → 振幅0.5）、floor=広帯域の床(8192点FFT 1ビンあたりの中央値, dB) ---- */
+  static blowerDefs() { return { 3: { main: [[49.5, -52], [99, -50], [148.5, -56], [297, -61]], floor: -62, lpHz: 300 } }; }
   setupBlower() {
+    this.fan.setKind(this.blw); this.fan.reset(); this.blwSet = this.blw;
     const D = RailCore.blowerDefs()[this.blw]; this.bwD = D || null; if (!D) return;
-    const mk = L => L.map(([f, dB]) => ({ f, a: 0.5 * Math.pow(10, (dB + 35) / 20), ph: Math.abs(this.rand3()), w: 0, wt: 0, tn: 0 }));
-    this.bwL0 = mk(D.main); this.bwL1 = D.res ? mk(D.res) : [];
+    this.bwL0 = D.main.map(([f, dB]) => ({ f, a: 0.5 * Math.pow(10, (dB + 35) / 20), ph: Math.abs(this.rand3()), w: 0, wt: 0, tn: 0 }));
     // 白色雑音の標準偏差: 床F[dB]（8192点Hann・中央値）→ σ = 10^((F+61.9)/20)。rand3 は一様分布（分散1/3）なので √3 倍。サンプリング周波数が変わっても PSD を保つ
-    const sg = F => Math.pow(10, (F + 61.9) / 20) * Math.sqrt(3) * Math.sqrt(this.sr / 48000);
-    this.bwS0 = sg(D.floor); this.bwS1 = D.res ? sg(D.resFloor) : 0;
-    //   0番台: 25〜630Hz ほぼ平坦→ 2次LP 520Hz（1k −67 / 1.6k −76 / 2.5k −81dB）＋30Hz以下のうなり。1000番台 電動機用: 250〜400Hz が山（BP 330Hz）、63Hz・2.5kHz で落ちる。抵抗器用: 160〜630Hz 平坦
-    this.bwF = { lp1: this.svf(D.lpHz || 520, 0.75), hp: this.svf(25, 0.7071), rum: this.svf(30, 0.7071),
-      bp: this.svf(330, 0.7), bl: this.svf(2000, 0.7071), bh: this.svf(90, 0.7071), rh: this.svf(130, 0.7071), rl: this.svf(560, 0.7071) };
-    this.blwSet = this.blw;
+    this.bwS0 = Math.pow(10, (D.floor + 61.9) / 20) * Math.sqrt(3) * Math.sqrt(this.sr / 48000);
+    this.bwF = { lp1: this.svf(D.lpHz, 0.75), hp: this.svf(25, 0.7071), rum: this.svf(30, 0.7071) };
   }
-  rand5() { let x = this.seed5 || 97531; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.seed5 = x >>> 0; return this.seed5 / 4294967296 * 2 - 1; }   // ブレーキ鳴き専用（他の音の乱数列を乱さない）
   rand3() { let x = this.seed3; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.seed3 = x >>> 0; return this.seed3 / 4294967296 * 2 - 1; }
   svfLP(s, x) { const v3 = x - s.ic2, v1 = s.a1 * s.ic1 + s.a2 * v3, v2 = s.ic2 + s.a2 * s.ic1 + s.a3 * v3;
     s.ic1 = 2 * v1 - s.ic1; s.ic2 = 2 * v2 - s.ic2; return v2; }
   svfHP(s, x) { const v3 = x - s.ic2, v1 = s.a1 * s.ic1 + s.a2 * v3, v2 = s.ic2 + s.a2 * s.ic1 + s.a3 * v3;
     s.ic1 = 2 * v1 - s.ic1; s.ic2 = 2 * v2 - s.ic2; return x - s.k * v1 - v2; }
-  /* ---- ブロアー音（ブロック単位で n サンプルを ch2 に加算）。r0=主ブロアー回転比（0番台=全台 / 1000番台=電動機用）、r1=1000番台の抵抗器用。
-   *  各線: 周波数 = f·r·(1+ゆらぎ±0.15%)、振幅 = a·r^3.5（実車録音の停止時: 回転比^3.5 ≈ 70log10(比) dB）。独立位相の正弦の和。
-   *  630.2/650.2Hz の対は2台の回転差のうなり（20Hz）としてそのまま。広帯域は白色雑音を床の形に整形して r^3.5 ---- */
+  /* ---- 送風機の音をブロック単位で ch2 に足す。bw0〜bw2=群ごとの回転比、bwq0=起動中の風音の膨らみ。音量は回転比^3.5（実車録音の停止時） ---- */
   blowerBlock(ch, n, L) {
     if (this.blwSet !== this.blw) this.setupBlower();
-    const D = this.bwD; if (!D) return;
-    const c = this.c, sr = this.sr, TAU = 6.283185307179586, lv = L.blower === undefined ? 0.5 : L.blower;
-    const r0 = Math.max(0, c.bw0 || 0), r1 = Math.max(0, c.bw1 || 0);
-    if ((r0 < 1e-3 && r1 < 1e-3) || lv <= 0) return;
-    const g0 = Math.pow(r0, 3.5) * lv, g1 = Math.pow(r1, 3.5) * lv, F = this.bwF, n0 = g0 * (c.bwq0 || 1);
-    // 周波数ゆらぎ（各線独立: 0.4〜1.2s ごとに目標を抽選し 0.3s で寄せる）
-    const kw = 1 - Math.exp(-n / (sr * 0.3));
-    for (const Ls of [this.bwL0, this.bwL1]) for (const o of Ls) {
-      if ((o.tn -= n / sr) <= 0) { o.tn = 0.4 + 0.8 * Math.abs(this.rand3()); o.wt = 0.0015 * this.rand3(); }
-      o.w += (o.wt - o.w) * kw;
-    }
+    const c = this.c, lv = L.blower === undefined ? 0.5 : L.blower;
+    if (this.fan.D) { const r = this.bwR; r[0] = c.bw0 || 0; r[1] = c.bw1 || 0; r[2] = c.bw2 || 0; this.fan.block(ch, n, r, c.bwq0 || 1, lv); return; }
+    if (!this.bwD) return;
+    const sr = this.sr, TAU = 6.283185307179586, r0 = Math.max(0, c.bw0 || 0); if (r0 < 1e-3 || lv <= 0) return;
+    const g0 = Math.pow(r0, 3.5) * lv, F = this.bwF, n0 = g0 * (c.bwq0 || 1), kw = 1 - Math.exp(-n / (sr * 0.3));
+    for (const o of this.bwL0) { if ((o.tn -= n / sr) <= 0) { o.tn = 0.4 + 0.8 * Math.abs(this.rand3()); o.wt = 0.0015 * this.rand3(); } o.w += (o.wt - o.w) * kw; }   // 周波数のゆらぎ
     for (let i = 0; i < n; i++) {
-      let y = 0;
-      if (g0 > 0) {
-        for (const o of this.bwL0) { let p = o.ph + o.f * r0 * (1 + o.w) / sr; p -= Math.floor(p); o.ph = p; y += o.a * Math.sin(TAU * p) * g0; }
-        const wn = this.rand3() * this.bwS0;
-        if (D.kind === 'lp') y += (this.svfHP(F.hp, this.svfLP(F.lp1, wn)) + this.svfLP(F.rum, wn) * 0.1) * n0;
-        else y += this.svfHP(F.bh, this.svfLP(F.bl, this.svfBP(F.bp, wn))) * n0;
-      }
-      if (g1 > 0) {
-        for (const o of this.bwL1) { let p = o.ph + o.f * r1 * (1 + o.w) / sr; p -= Math.floor(p); o.ph = p; y += o.a * Math.sin(TAU * p) * g1; }
-        y += this.svfLP(F.rl, this.svfHP(F.rh, this.rand3() * this.bwS1)) * g1;
-      }
-      ch[i] += y * 0.6;   // 全体の音量（全速時: 空調・SIV相当の環境音より約 +8dB、力行中のモータ磁気音より約 −9dB）
+      let y = 0; for (const o of this.bwL0) { let p = o.ph + o.f * r0 * (1 + o.w) / sr; p -= Math.floor(p); o.ph = p; y += o.a * Math.sin(TAU * p) * g0; }
+      const wn = this.rand3() * this.bwS0; y += (this.svfHP(F.hp, this.svfLP(F.lp1, wn)) + this.svfLP(F.rum, wn) * 0.1) * n0;
+      ch[i] += y * 0.6;
     }
+  }
+  /* 電動機の線（motL）の強さをブロックごとに決める: 速度の表を直線補間 × トルク（歯車音と同じ 0.15+0.85|τ|＝力行でも惰行でも歯車音との比が録音の値になる）× 回生のときの倍率 rg */
+  motGain() {
+    const M = this.motL, c = this.c; if (!M) return 0; const k = c.vms * 3.6, V = M.v, ld = Math.min(1.2, Math.abs(c.torq)); let j = 0; while (j < V.length - 2 && k > V[j + 1]) j++;
+    const u = Math.min(1, Math.max(0, (k - V[j]) / (V[j + 1] - V[j])));
+    for (const o of M.L) { o.g0 = o.g; o.g = (o.a[j] + (o.a[j + 1] - o.a[j]) * u) * (0.15 + 0.85 * ld) * (c.torq < 0 ? 1 + (o.rg[j] + (o.rg[j + 1] - o.rg[j]) * u - 1) * Math.min(1, ld) : 1); }
+    return M.L.length;
   }
   // ---- TPT状態変数フィルタ（Zavalishin）。bpは中心で利得1に正規化
   svf(f, Q) { const s = { ic1: 0, ic2: 0, k: 1 / Q, a1: 0, a2: 0, a3: 0 }; this.svfSet(s, f); return s; }
@@ -400,7 +801,7 @@ class RailCore {
   set(p) {
     if (p.t) Object.assign(this.t, p.t);
     if (p.rad !== undefined && p.rad !== this.rad) { this.rad = p.rad; if (p.rad > 0) for (const s of [this.fRadA, this.fRadB]) { this.svfSet(s, p.rad); s.ic1 = s.ic2 = 0; } }
-    for (const k of ['rnd', 'dead', 'phi', 'inj', 'kq', 'kr', 'hpHz', 'hum', 'pm', 'pm6', 'magK', 'krA', 'gh2', 'gh3', 'cm', 'units', 'blep', 'teeth', 'blades', 'slots', 'slotSb', 'slotK', 'jointOn', 'jointLen', 'wheel', 'dry', 'detune', 'qLow', 'rotM1', 'rotM2', 'dc', 'fchHz', 'dcKind', 'blw', 'dcLines', 'mgLines', 'cpKind', 'chN', 'chMix', 'chLv', 'chTilt', 'chMot', 'jet', 'gearK'])
+    for (const k of ['rnd', 'dead', 'phi', 'inj', 'kq', 'kr', 'hpHz', 'hum', 'pm', 'pm6', 'magK', 'krA', 'gh2', 'gh3', 'ghx', 'cm', 'units', 'blep', 'teeth', 'blades', 'slots', 'slotSb', 'slotK', 'jointOn', 'jointLen', 'wheel', 'dry', 'detune', 'qLow', 'rotM1', 'rotM2', 'dc', 'fchHz', 'dcKind', 'blw', 'dcLines', 'mgLines', 'cpKind', 'chN', 'chMix', 'chLv', 'chTilt', 'chMot', 'jet', 'gearK', 'rattle', 'turnout'])
       if (p[k] !== undefined) this[k] = p[k];
     this.rotM1 = Math.min(0.5, this.rotM1); this.rotM2 = Math.min(0.5, this.rotM2);
     // パルスモード系: 出力中(ゲートON)の変更は基本波位相の0跨ぎまで保留（クロスフェードはしない＝切替の跳ねは残る）
@@ -411,16 +812,24 @@ class RailCore {
       else { this.pend = Object.assign(this.pend || {}, pm); this.pendN = 0; }
     } else if (this.pend) Object.assign(this.pend, pm);
     if (p.lev) Object.assign(this.lev, p.lev);
+    if (p.cpKind && p.cpKind !== this.cpS.kind) this.cpS.setKind(p.cpKind);   // 音の表を解く計算（数ms）は形式を選んだときに済ませる（鳴り始めの瞬間にすると音が切れる）
+    if (p.blw === 0) this.fan.reset(); else if (p.blw && this.blwSet !== p.blw) this.setupBlower();   // 前の形式の送風機の音量を持ち越さない
+    if (p.motL !== undefined) { this.motL = p.motL ? { v: p.motL.v, L: p.motL.L.map(o => ({ n: o.n, a: o.a, rg: o.rg, g: 0, g0: 0 })) } : null; }
+    if (p.swLn !== undefined) this.swLn = p.swLn;
     if (p.axles) this.axles = p.axles;
+    if (p.pos) this.inCar = p.pos === 'cabin' || p.pos === 'cab' ? 1 : 0;
     if (p.modes || p.detune !== undefined) { if (p.modes) this.modes = p.modes; this.setupModes(); }
     if (p.fcJump) { this.c.fc = this.t.fc; for (const U of this.U) U.fcEff = this.t.fc; }
     if (p.dLen) this.dLen = Math.min(2000, Math.max(1, p.dLen | 0));
     if (p.rndHold) this.rndHold = p.rndHold;
     if (p.rndTau) { this.rndTau = p.rndTau; this.rndK = 1 - Math.exp(-1 / (this.sr * p.rndTau)); }
-    if (p.reset) { this.x = 0; this.jIdx = null; this.jHits.length = 0; }
+    if (p.reset) { this.x = 0; this.jIdx = null; this.jHits.length = 0; this.hitQ.length = 0; this.hitE.fill(0); this.hitP.fill(0); this.spJ.length = 0; this.rtQ.length = 0; this.rtC.length = 0; this.gNext = 0; }
     if (p.squeal) this.squeal = p.squeal;
-    if (p.brk) this.brk = Object.assign({ brake: 'ecb', shoe: 'comp', clasp: 0, disc: 0.3 }, p.brk);
-    if (p.ev && p.ev.type === 'stop') { this.stopImp += p.ev.amp; this.stopEnv = Math.max(this.stopEnv, p.ev.amp); }
+    if (p.brk) { this.brk = Object.assign({ brake: 'ecb', shoe: 'comp', clasp: 0, disc: 0.3 }, p.brk); if (this.brk.sq === undefined) this.brk.sq = this.brk.shoe === 'cast' ? 1 : 0; }   // sq の指定が無い（カスタム形式の JSON など）ときは air-spec.js と同じく鋳鉄なら 1・それ以外は 0（review3）
+    if (p.squeal || p.brk || p.axles || p.pos) this.bs.setSpec(p.brk ? this.brk : null, p.squeal, p.axles, p.pos);
+    if (p.reset) this.bs.fresh = true;
+    if (p.brClr) { this.bs.clear(); for (const k of ['bc', 'bcT', 'hE', 'hB']) this.c[k] = this.t[k]; }   // 消音から戻すとき: 消音中に済んだ緩めを鳴らさず、今の圧から始める
+    if (p.ev && p.ev.type === 'stop' && this.lev.brake > 0) this.bs.stop(p.ev.amp);
     if (p.ev && p.ev.type === 'cam') this.camEnv = Math.min(1.5, this.camEnv + p.ev.amp);
   }
   rand() { let x = this.seed; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.seed = x >>> 0; return this.seed / 4294967296 * 2 - 1; }
@@ -449,38 +858,151 @@ class RailCore {
     w.vw += (J.Q - F) / J.Mw * dt; w.vr += (F - Fp) / J.mr * dt; w.vs += (Fp - J.kb * w.zs - J.cb * w.vs) / J.ms * dt;
     w.zw += w.vw * dt; w.zr += w.vr * dt; w.zs += w.vs * dt; w.s += v * dt; w.f = F - J.Q;
   }
-  /* ---- 継目の通過を1つ登録（軸が継目の L 手前に来たとき）。id=継目番号, o=軸の位置[m]（聴取位置=0）, s=継目からの位置（≈−L）。隣の車両の軸（|o|>10m）は貫通路・床越しで金属音が弱い */
+  /* ---- 継目の通過を1つ登録（軸が継目の L 手前に来たとき）。id=継目番号, o=軸の位置[m]（聴取位置=0）, s=継目からの位置（≈−L。2026-11-07 から継目の位置のずれ dj を引いて −L−dj）。隣の車両の軸（|o|>10m）は貫通路・床越しで金属音が弱い */
   jointHit(id, o, s) {
     const H = RailCore.hh, w = 1 / (1 + Math.abs(o) / 5), far = Math.abs(o) > 10 ? 0.35 : 1;
     const h1 = H(id), h2 = H(id + 7919), h3 = H(id + 15737), h4 = H(id + 23003), h5 = H(id + 31511), h6 = H(id + 40009);
-    const bad = h2 < 0.15 ? 1.5 : 1;                 // ときどき傷んだ継目（落ち込みが深く、段違いも大きい）
+    const bad = (h2 < 0.15 ? 1.5 : 1) * (H(id + 70001) < 0.1 ? 0.4 : 1);   // ときどき傷んだ継目（落ち込みが深く、段違いも大きい）。2026-11-07: 1割は締まりのよい静かな継目（×0.4）
     const hs = u => (2 * u - 1) ** 3 * 3e-4 * bad;     // 段違い: ほとんどの継目は 0.1mm 未満、ときどき 0.3mm（一様だと打撃の強さが段違いだけで決まり α の差が出ない）
     const st = (h4 - 0.5) * 0.1;                     // 左右レールの継目のずれ（±5cm）
-    this.jHits.push({ w, far, L: this.jSim(s, (0.002 + 0.004 * h1) * bad, hs(h3)), R: this.jSim(s - st, (0.002 + 0.004 * h5) * bad, hs(h6)) });
+    // 2026-11-07 実車の客室録音（YouTube 209系 xs4OjomGVqk・211系 V4oXTOQNDVA の継目の同期平均）に合わせる:
+    //   (a) 継目の位置は定尺の倍数から 0〜3m ずれる（短尺・調整レール・溶接で抜けた継目）→ 継目の間隔が ±10〜20% ばらつく（録音は中央値の 0.5〜1.7倍）
+    //   (b) 台車の後ろの軸（同じ台車で2番目に打つ軸）は 3〜7dB 弱い（録音: 2打目が軸距 2.1m/v 遅れて弱い）→ ×0.6
+    //   (c) 打撃ごとに ±1.5dB ばらつく（同じ継目でも軸ごとに当たり方が違う）
+    const dj = 3 * H(id + 61001), tr = this.axles.some(a => a > o && a - o < 3) ? 0.6 : 1, wv = w * tr * (1 + 0.17 * (2 * H(id * 31 + Math.round(o * 10) + 90001) - 1));
+    s -= dj;
+    this.hitAdd(s, st, (0.002 + 0.004 * h1) * bad, (0.002 + 0.004 * h5) * bad, hs(h3), hs(h6), wv * Math.sqrt(far) * RailCore.JNT_G);
+    this.jHits.push({ w: wv, far, L: this.jSim(s, (0.002 + 0.004 * h1) * bad, hs(h3)), R: this.jSim(s - st, (0.002 + 0.004 * h5) * bad, hs(h6)) });
     // 2026-11-04: 環（レール・車輪の鳴り）の周波数を継目ごとに ±4% ずらす。録音14本[C]では金属音の線の位置が録音ごとに違うのに、アプリは全形式・全継目で 2635/2712/3517/3673Hz に
-    //   周囲比 9〜17dB の同じ線が立っていた。Q（KATO 22-205-1 の減衰時間 94ms から）は変えない。同じ継目は全軸が同じ高さ
-    if (id !== this.jRingId) { this.jRingId = id; const d = 0.08 * (H(id + 52711) - 0.5); for (const R of [this.jR, this.jRR]) for (const m of R) if (m.q >= 100) this.svfSet(m, m.f0 * (1 + d)); }
-    this.jIdle = 0;
+    //   周囲比 9〜17dB の同じ線が立っていた。Q は変えない（2026-11-07 から環の Q は 12〜20。ずらす対象は目印 ring の付いた環）。同じ継目は全軸が同じ高さ
+    if (id !== this.jRingId) { this.jRingId = id; const d = 0.08 * (H(id + 52711) - 0.5); for (const R of [this.jR, this.jRR]) for (const m of R) if (m.ring) this.svfSet(m, m.f0 * (1 + d)); }
+    this.jIdle = 0; this.rattleHit(o, s, Math.max(0.002 + 0.004 * h1, 0.002 + 0.004 * h5) * bad, Math.max(Math.abs(hs(h3)), Math.abs(hs(h6))));
   }
+  /* ---- 2026-11-06 リアル化（軌道音）: 継目以外の打撃（分岐器・接着絶縁継目）。o=軸の位置, s=継目からの位置, aL/aR=左右の継目落ちの角, hL/hR=段違い, st=左右のずれ, id=環の高さを決める番号 */
+  jointHitG(o, s, aL, aR, hL, hR, st, id) {
+    const w = 1 / (1 + Math.abs(o) / 5), far = Math.abs(o) > 10 ? 0.35 : 1;
+    this.hitAdd(s, st, aL, aR, hL, hR, w * Math.sqrt(far) * RailCore.JNT_G);
+    this.jHits.push({ w, far, L: this.jSim(s, aL, hL), R: this.jSim(s - st, aR, hR) });
+    if (id !== this.jRingId) { this.jRingId = id; const d = 0.08 * (RailCore.hh(id + 52711) - 0.5); for (const R of [this.jR, this.jRR]) for (const m of R) if (m.ring) this.svfSet(m, m.f0 * (1 + d)); }
+    this.jIdle = 0; this.rattleHit(o, s, Math.max(aL, aR), Math.max(Math.abs(hL), Math.abs(hR)));
+  }
+  /* ---- 継目の広帯域の打撃（2026-12-31）。実車の客室録音5本（成田線 GYTNFpaIMDQ・E231系 2QZ491ZQ7Ks・107系 DLRCCt5wQyQ・越後線 IFsvTJdR6jw・115系 P36PQ_uCB3k）の打撃を10ms・オクターブ帯ごとに測ると:
+   *    打撃の瞬間は 125Hz〜8kHz の全帯域がほぼ同じだけ（+11〜17dB）跳ね上がる ＝ 打撃の色は転動音の色とほぼ同じ。帯域ごとの 99%点−中央値は 11〜14dB
+   *    減り方は2段: 最初の約10ms で −6dB、残りは 30〜80ms かけて床へ
+   *  旧版は体の共振（125〜480Hz）と細い環の共振だけで、500Hz より上では +1〜4dB しか無く、転動音に埋もれて「コトコト」が聞こえなかった。
+   *  → 車輪が継目の真上に来た瞬間に、衝突の強さ ≈（折れ角 α＋段違い h×10）·v で立ち上がる短い雑音＋1発のパルスを、転動音と同じ色の7帯域（HITB）に通して足す。物理モデル（jStep）の「ゴトッ」と環の鳴りはその下で鳴り続ける */
+  // 2026-12-31 更新: 客室・ロングレールの録音に合わせ、包絡は 12ms（0.4）＋60ms（0.55）、色は 250Hz〜1kHz が主役で 2kHz 以上は弱い（HITB）。量は 継目 JNT_G・凹凸 IRR.a・両方 HIT_G
+  hitAdd(s, st, aL, aR, hL, hR, w) { const k = w * RailCore.HIT_G / 0.08; if (this.hitQ.length < 64) this.hitQ.push({ s, c: 0, a: (aL + 10 * Math.abs(hL)) * k }, { s: s - st, c: 1, a: (aR + 10 * Math.abs(hR)) * k }); }
+  rand12() { let x = this.seed12; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.seed12 = x >>> 0; return this.seed12 / 4294967296 * 2 - 1; }   // 継目の打撃専用
+  hitSample(v, dt, stereo) {
+    const Q = this.hitQ, E = this.hitE, P = this.hitP, vk = Q.length ? Math.pow(v / 19.4, 0.6) : 0;
+    for (let k = Q.length - 1; k >= 0; k--) { const h = Q[k]; if ((h.s += v * dt) >= 0) { const a = h.a * v * vk, i = h.c * 2; E[i] = Math.hypot(E[i], a * 0.4); E[i + 1] = Math.hypot(E[i + 1], a * 0.55); P[h.c] += a; this.hitN = this.sr * 0.4; Q.splice(k, 1); } }
+    this.hY = this.hYR = 0; if (this.hitN <= 0) return; this.hitN--;
+    const KF = this.hitKF, KS = this.hitKS, KP = this.hitKP;
+    let x = this.rand12() * (E[0] + E[1]) + P[0]; for (const b of this.hitB) this.hY += this.svfBP(b, x) * b.g;
+    if (stereo) { x = this.rand12() * (E[2] + E[3]) + P[1]; for (const b of this.hitBR) this.hYR += this.svfBP(b, x) * b.g; }
+    E[0] *= KF; E[1] *= KS; E[2] *= KF; E[3] *= KS; P[0] *= KP; P[1] *= KP;
+  }
+  /* ---- 2026-12-31 ロングレールの打撃。付随車の客室録音5本（検証/measure_rail.py の REF）では、継目の無いロングレールでも溶接部・頭頂面のきず・道床の沈みを踏む「ゴトッ」「コトコト」が
+   *  8秒に 小47・中32・大16・特大6 回あり、よく鳴る区間とほとんど鳴らない区間が数百mごとに入れ替わる。旧版は 250〜750m に1回の接着絶縁継目だけで、あとは一様な雑音だった。
+   *  → 凹凸を線路の位置（IRR.cell m ごとの升目に1個まで）に固定して置く。強さはハッシュで決まり、同じ凹凸を全部の軸が順に踏むので、台車の軸距の「ゴトゴッ」の並びが自然に出る。ボギー車は全形式で共通 */
+  static get JNT_G() { return 1.7; }   // 継目・分岐器の打撃の量（凹凸 IRR と別に決める。打撃の色を鈍くした分、T46 の目立ちを保つ）
+  static get IRR() { return RailCore._IR || (RailCore._IR = Object.freeze({ cell: 14, p: 0.85, a: 0.0056, sd: 5.5, z: 8, max: 10, sub: 6, len: 1.0, sg: 0.8 })); }   // cell 升目[m], p 凹凸のある割合, a 中央の強さ（継目の折れ角に換算 rad）, sd ばらつき[dB], z 区間の強弱[±dB], max 強さの上限[dB]（まれに特大が重なると音割れする）, sub・len・sg 主な当たりの前後 ±len[m] に散る小さい当たりの数と強さ（録音の打撃は 24ms 前からもう中央値より +8dB、48ms 後も +9dB ＝ 1発ではなく数個の当たりの集まり）
+  irrAt(i) {   // i 番の升目の凹凸 {x, L, R}。無ければ null
+    const H = RailCore.hh, I = RailCore.IRR; if (H(i + 310007) > I.p) return null;
+    const x = (i + 0.1 + 0.8 * H(i + 320009)) * I.cell, nrm = (H(i + 330017) + H(i + 340007) + H(i + 350003) + H(i + 360007) - 2) * 1.73;   // 4つの和 ≈ 正規分布
+    const a = I.a * Math.pow(10, Math.min(I.max, nrm * I.sd + I.z * (0.75 * RailCore.vn(x / 380 + 17.7) + 0.4 * RailCore.vn(x / 95 + 41.3))) / 20), b = 3 * (H(i + 370003) * 2 - 1);   // 左右のレールの差 ±3dB
+    return { x, L: a * Math.pow(10, b / 20), R: a * Math.pow(10, -b / 20) };
+  }
+  irrBlock(d, g = 1) {   // g=強さの倍率。このブロックで進む距離 d[m] の間に各軸が越える凹凸を登録する
+    const ax = this.axles, I = RailCore.IRR, C = I.cell, H = RailCore.hh;
+    for (let q = 0; q < ax.length; q++) {
+      const x0 = this.x + ax[q], o = Math.abs(ax[q]), w = 1 / (1 + o / 5) * (o > 10 ? 0.6 : 1) * (ax.some(a => a > ax[q] && a - ax[q] < 3) ? 0.7 : 1);
+      for (let i = Math.floor(x0 / C); i <= Math.floor((x0 + d) / C); i++) {
+        const e = this.irrAt(i); if (!e || e.x + I.len < x0 || e.x - I.len >= x0 + d) continue;
+        for (let k = 0; k <= I.sub; k++) {   // k=0 が主な当たり
+          const xk = k ? e.x + I.len * (2 * H(i * 17 + k * 7 + 390001) - 1) : e.x; if (xk < x0 || xk >= x0 + d) continue;
+          const r = w * (0.75 + 0.5 * H(i * 13 + q * 101 + k * 29 + 380001)) * (k ? I.sg * (0.4 + 0.6 * H(i * 19 + k * 11 + 400009)) : 1); this.hitAdd(x0 - xk, 0, e.L, e.R, 0, 0, r * g);
+          if (!k && g === 1 && Math.max(e.L, e.R) > I.a * 1.6) this.rattleHit(ax[q], x0 - xk, Math.min(0.006, Math.max(e.L, e.R) * 0.5), 0);   // 強い凹凸では内装もビビる（継目 2〜6mrad と同じ範囲の強さで）
+        }
+      }
+    }
+  }
+  static get HITB() { return RailCore._HB || (RailCore._HB = [[125, 0.45], [250, 1.2], [500, 0.8], [1000, 0.95], [2000, 0.3], [4000, 0.15], [8000, 0.1]]); }   // [Hz, 重み]
+  static get HIT_G() { return 0.95; }
+  static soft(x) { const a = Math.abs(x), y = 1 + 1.5 * Math.tanh((a - 1) / 1.5); return x < 0 ? -y : y; }
+  /* 内装のビビり（客室・運転台だけ。this.rattle は app の applyPos が送る）: 自車の台車の車輪が強く打つと、窓・化粧板・網棚が少し遅れて「カチャ」「ビリ」と鳴る。
+   *  強さは衝突速度 ≈ 2αv の目安（α·v、段違いは 1mm を α 10mrad 相当）。打撃の瞬間（車輪が継目の中心に来るまで −s/v 秒）に、10〜70ms に2〜5回の小さな打撃を散らす */
+  rattleHit(o, s, a, h) {
+    if (this.rattle <= 0 || Math.abs(o) > 10) return;
+    const v = this.c.vms, g = (a + h * 10) * v / (0.004 * 20);   // 1 ≈ α 4mrad・72km/h
+    if (g < 0.15 || this.rtQ.length > 16) return;
+    this.rtQ.push({ n: Math.max(0, -s) / Math.max(0.3, v) * this.sr, a: Math.min(2, g) * this.rattle / (1 + Math.abs(o) / 6) });
+  }
+  rand10() { let x = this.seed10; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.seed10 = x >>> 0; return this.seed10 / 4294967296 * 2 - 1; }   // 内装のビビり・分岐器の配置専用
+  /* 分岐器1組を前方 X0[m] に置く（分岐器は駅の前後にある → 発車と停車の前に通る）。順に 先端（トングレール）→ 後端の継目 → クロッシング（片側だけ: 欠線部で落ちて「ガタン」、ノーズに当たって「タン」。反対側はガードレールで軽く）→ 終わりの継目。
+   *  寸法は 50kgN 8番・10番の目安（全長 約22〜27m）、角は継目（2〜6mrad）より大きい欠線部 7〜10mrad。数値は推定 */
+  rand11() { let x = this.seed11; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.seed11 = x >>> 0; return this.seed11 / 4294967296; }   // 分岐器・接着絶縁継目の配置専用（0..1。ビビりの乱数と分ける）
+  addTurnout(X0) {
+    const H = () => this.rand11(), side = H() < 0.5, id = 900000 + this.tCnt * 17, el = [];
+    const both = (dx, a, h) => el.push({ x: X0 + dx, aL: a, aR: a * (0.8 + 0.4 * H()), hL: h * (H() - 0.5), hR: h * (H() - 0.5), st: (H() - 0.5) * 0.06 });
+    const one = (dx, a, a2, h) => el.push({ x: X0 + dx, aL: side ? a : a2, aR: side ? a2 : a, hL: side ? h : 0, hR: side ? 0 : h, st: 0 });
+    both(0, 0.0015, 2e-4); both(7 + 2 * H(), 0.003 + 0.002 * H(), 4e-4);
+    const xc = 16 + 3 * H(); one(xc, 0.007 + 0.003 * H(), 0.0012, 2e-4); one(xc + 0.35, 0.004 + 0.002 * H(), 0, 0);
+    both(xc + 5, 0.003 + 0.002 * H(), 4e-4);
+    el.forEach((e, i) => { e.id = id + i; e.done = 0; this.spJ.push(e); });
+  }
+  /* 内装のビビり1サンプル: 予約（rtQ）が来たら小さな打撃を散らし（rtC）、打撃は雑音の短い包絡（0.7ms）で内装の共振 rtR を鳴らす */
+  rattleSample() {
+    const Q = this.rtQ, C = this.rtC, E = this.rtE, R = this.rtR, P = RailCore.RT_P;
+    for (let k = Q.length - 1; k >= 0; k--) if ((Q[k].n -= 1) <= 0) {   // 部品ごとに決まった強さ（しきい値）を超えたときだけ、決まった遅れで鳴る（同じ部品が繰り返し鳴る）。強いと跳ね返ってもう1回
+      const a = Q[k].a; Q.splice(k, 1);
+      for (let r = 0; r < 5; r++) { const u = a * (0.75 + 0.5 * (this.rand10() * 0.5 + 0.5)); if (u < P[r][0]) continue;
+        C.push({ n: (P[r][1] + 0.005 * this.rand10()) * this.sr, a: u - P[r][0] * 0.5, r });
+        if (u > P[r][0] * 2) C.push({ n: (P[r][1] + 0.018 + 0.006 * this.rand10()) * this.sr, a: (u - P[r][0] * 0.5) * 0.5, r }); }
+    }
+    for (let k = C.length - 1; k >= 0; k--) if ((C[k].n -= 1) <= 0) { E[C[k].r] += C[k].a; C.splice(k, 1); this.rtLive = this.sr * 0.15; }
+    const nz = this.rand10(), K = this.rtK || (this.rtK = Math.exp(-1 / (this.sr * 0.0007)));
+    let y = 0; for (let r = 0; r < 5; r++) { y += this.svfBP(R[r], nz * E[r]) * R[r].g; E[r] *= K; }
+    this.rtLive = (this.rtLive || 0) - 1;
+    return y * RailCore.RT_G;
+  }
+  static get RT_P() { return RailCore._RTP || (RailCore._RTP = [[0.35, 0.012], [0.5, 0.022], [0.7, 0.035], [0.9, 0.05], [1.2, 0.065]]); }   // 部品ごとの [鳴り始める強さ, 打撃からの遅れ s]（窓・化粧板・網棚・吊り手…。推定）
+  static get RT_G() { return 4; }   // 2026-11-07: 8→4（継目の環を実車の客室録音の中域 +4〜5dB に合わせて弱めたので、ビビりが継目の金属音より大きくならないように）。旧版の説明 → 内装のビビりの量: 客室の打撃（20ms 実効値の最大）より約 −17dB（72〜100km/h、E233 の継目。40km/h では部品のしきい値に届かずほとんど鳴らない）。打撃は低域が主、ビビりは 1〜4kHz なので埋もれずに聞こえる量（推定。2026-11-06）
+  /* 床・台枠を通った軌道音の色（客室・運転台だけ。2026-12-31）: 付随車の客室録音5本のオクターブ形（63Hz〜8kHz: −5/−6/−7/−9/−13/−20/−29/−40dB）に合わせる。旧版は 1kHz 以上が 5〜16dB 大きく「シャー」と明るかった。
+   *  床下・ホームで聞く音には掛けない。環境音（空調）にも掛けない */
+  floorEQ(F, x) { F.y += (x - F.y) * F.k; const y = (F.y + this.svfBP(F.b, x) * RailCore.CAR_LOW) * this.carG, a = Math.abs(y); return a <= 0.6 ? y : Math.sign(y) * (0.6 + 0.8 * Math.tanh((a - 0.6) / 0.8)); }   // 強い打撃の頂点だけを 1.4 までに丸める（出力段の tanh で強く割れるのを防ぐ。これより下げると定尺の継目が目立たなくなる＝T46）
+  static get CAR_FC() { return 800; }
+  static get CAR_LOW() { return 0.8; }
+  static get CAR_G() { return 0.65; }   // 80km/h 以上の利得。40km/h 以下は 1.6 倍（床を通した分、低速の転動音が停車中の空調の音に埋もれるため。推定）
+  floorRes(B, x) { let y = x * RailCore.FL_D; for (let m = 0; m < B.length; m++) y += this.svfBP(B[m], x) * B[m].g * RailCore.FL_W; return y; }   // 床の共振: 直接分＋共振の和（量は旧版と同じ実効値になるよう FL_D・FL_W を決める）
+  static get FL_D() { return 0.35; }
+  static get FL_W() { return 1.15; }   // 2026-11-07: FLOOR を 285Hz まで広げ重みを変えたので旧版より約 +1dB（T42(e)）。以下は旧版の決め方 → 0.35 と 1.15: 白色雑音を旧版の帯域（55〜250Hz）に通したとき、旧版と同じ実効値（共振の和は直接分の 0.63 倍・相関 0.70 を測って解いた。2026-11-06）
+  static get FLOOR() { return RailCore._FL || (RailCore._FL = [[42, 6, 0.25], [55, 8, 0.8], [68, 7, 0.9], [83, 9, 0.9], [101, 8, 0.9], [124, 10, 0.8], [151, 10, 0.8], [188, 12, 0.7], [232, 12, 0.6], [285, 12, 0.45]]); }   // 車体の床・台枠の曲げの共振 [Hz, Q, 重み]（客室録音の床の唸りの山 63〜80Hz の周り。推定）
   static get wDev() { return [0, 0.012, -0.018, 0.026]; }   // 転動音のうねり用の軸ごとの周長差（磁気音の gdev とは別。gdev 0.06〜0.5% だとビートが数十秒〜数分になる）
-  static get LC() { return 0.026; }   // 接触フィルタの折れ点の波長[m]（v/λc。70km/h で 750Hz: KATO の客室録音の 630〜800Hz の山）
-  /* 転動音のフィルタ列（粗さの1次HP fR・接触フィルタ 2次LP×2 fc・軌道の2次HP 600Hz Q1.2）を白色雑音が通ったときの電力（対数等間隔32点の和） */
+  /* 2026-12-31: ROLL_U 3.2→1.75（中高域の「シャー」）、ROLL_G 0.32 を新設（転動音全体）。客室録音5本で 継目の99%点−中央値 が全帯域 11〜14dB（旧版は 500Hz 以上で 0.9〜4.7dB）になるよう、打撃の間の量を下げた。確認は T46 */
+  static get ROLL_U() { return 1.75; }
+  static get ROLL_G() { return 0.32; }
+  static get TRK_G() { return 1.7; }   // 転動・継目・風・内装のビビりをまとめた量（2026-12-31）。継目との比を合わせるために転動を下げたぶん、停車中の空調の音（amb）に負けないよう全体を +4.6dB 戻す。40km/h の転動音が停車中の環境音より大きいこと（T46）
+  static get TRK_HP() { return 420; }   // 軌道の応答の2次HP [Hz]（2026-11-03 は 600: KATO 22-205-1 の 125Hz −30dB に合わせた値。2026-11-07 実車の客室録音6本（YouTube, 定尺・ロングレール）の平均は 250Hz 帯が 500Hz・1kHz 帯と同程度 → 420Hz に下げた）
+  static get LC() { return 0.017; }   // 2026-11-07: 0.026→0.017（実車の客室録音の 1〜2kHz に合わせて接触フィルタの折れ点を上げた。70km/h で約1.1kHz）
+  /* 転動音のフィルタ列（粗さの1次HP fR・接触フィルタ 2次LP×2 fc・軌道の2次HP TRK_HP Q1.2）を白色雑音が通ったときの電力（対数等間隔32点の和） */
   static rollPow(fR, fc) {
     let P = 0; fR = Math.max(1e-3, fR);
-    for (let i = 0; i < 32; i++) { const f = 50 * Math.pow(240, i / 31), a = (f / fR) ** 2, b = (f / fc) ** 4, x = (f / 600) ** 2; P += f * a / (1 + a) / (1 + b) / (1 + b) * x * x / ((1 - x) ** 2 + x / 1.44); }
+    for (let i = 0; i < 32; i++) { const f = 50 * Math.pow(240, i / 31), a = (f / fR) ** 2, b = (f / fc) ** 4, x = (f / RailCore.TRK_HP) ** 2; P += f * a / (1 + a) / (1 + b) / (1 + b) * x * x / ((1 - x) ** 2 + x / 1.44); }
     return P;
   }
   /* 転動音のブロックごとの係数（片側のレール）。b=区間の明るさ */
   rollBlock(S, v, b) {
     const fc = Math.max(150, Math.min(9000, v / RailCore.LC * b)); this.svfSet(S.cf1, fc); this.svfSet(S.cf2, fc);
     // 車輪モードは接触フィルタより緩く 12dB/oct（実際の接触フィルタは約 −9dB/oct。転動の主成分の 24dB/oct は客室の床の遮音込みで KATO に合わせたもの）。nrm で割り戻さないので高速ほど車輪の鳴りが増える
-    S.g1 = 0.4 / (1 + (2150 / fc) ** 2); S.g2 = 0.8 / (1 + (3400 / fc) ** 2); S.nrm = Math.sqrt(this.rP70 / RailCore.rollPow(v / 0.08, fc));
+    S.g1 = 2.3 / (1 + (2150 / fc) ** 2);   /* 2026-11-07: 0.4→2.3（実車の客室録音の 2kHz 帯の不足）。w1 は Q9→4（Q9 だと全形式・全速度で 2150Hz に +8〜10dB の山が立った＝review3。帯域の電力は Q9・3.5 と同じ）。w2 は符号を逆にして足す（同じ雑音 x を通る2つの BP の裾は間で逆位相になり、2.5〜2.8kHz に −15〜−27dB の谷ができていた） */ S.g2 = 0.8 / (1 + (3400 / fc) ** 2); S.nrm = Math.sqrt(this.rP70 / RailCore.rollPow(v / 0.08, fc));
   }
   /* 転動音1サンプル（片側のレール）。x=白色雑音（粗さ）, kR=粗さの折れ点の1次LP係数 */
   rollS(S, x, kR) {
     S.rp += (x - S.rp) * kR;
     const u = this.svfHP(S.hp, this.svfLP(S.cf2, this.svfLP(S.cf1, x - S.rp)));   // 粗さ→接触点の速度→接触フィルタ→軌道（300Hz 未満を落とす）
-    return (u * 3.2 + this.svfBP(S.pp, u) * 1.2) * S.nrm + this.svfBP(S.w1, x) * S.g1 + this.svfBP(S.w2, x) * S.g2;   // ＋pinned-pinned 共振、車輪の固有振動（接触フィルタの利得で駆動）
+    return (u * RailCore.ROLL_U + this.svfBP(S.pp, u) * 0.3) * S.nrm + this.svfBP(S.w1, x) * S.g1 - this.svfBP(S.w2, x) * S.g2;   // ＋pinned-pinned 共振、車輪の固有振動（接触フィルタの利得で駆動）
   }
   /* 継目の打撃の音: 体（台車・床, eB=接触力の変動）と環（レール・車輪, eR=レール速度）の共振の和。高Qの環は同じ加振で鳴りが弱い分を Q で戻す */
   jRing(B, Rg, eB, eR) {
@@ -494,6 +1016,7 @@ class RailCore {
   process(out, n) {
     const sr = this.sr, TAU = 6.283185307179586, P3 = 2.0943951023931953, S3 = 0.5773502691896258;
     const t = this.t, c = this.c;
+    this.carG = RailCore.CAR_G * (1 + 0.6 * Math.max(0, Math.min(1, (80 - c.vms * 3.6) / 40)));
     // ブロック内で目標へ寄せる（約15ms時定数）。fcは段階変化(ドレミ)を潰さないよう相対3%超で即時
     const k = 1 - Math.exp(-n / (sr * 0.015)), inc = {};
     for (const key in t) {
@@ -505,20 +1028,23 @@ class RailCore {
     // 軌道系の係数（ブロック単位）
     const v = c.vms, kmh = v * 3.6;
     this.svfSet(this.fFan, Math.max(80, this.blades * c.rps));
-    const stereo = out.length >= 7;   // 7ch: 5=磁気音R(群B) 6=軌道音R。5chなら磁気音は2群の和（モノラル）
+    const stereo = out.length >= 7;   // 7ch 以上: 5=磁気音R(群B) 6=軌道音R（8ch なら 7=ブレーキ・空気R）。5chなら磁気音は2群の和（モノラル）
     // AMB_G/AMB_RUM/AMB_HISS: 環境音の雑音の量（旧 0.2）・車体の唸り（旧 30）・空調の広帯域（旧 0.05）（2026-11-04 客室録音[C]の停車中の 1/3oct と、停車と走行の音量差 15.8〜22.3dB に合わせた。
     //   停車中の環境音は 2026-11-03 版より約12dB小さい。補機の線は AMB_G に掛けず、プリセットの mgLines の振幅で決める）
-    // ROLL_RUM: 転動の床の唸り（旧 0.08。2026-11-04 客室録音の走行中は 63〜157Hz がアプリより約6dB大きい（アプリが不足） → 量を上げ（T37 の継目の目立ち +6dB 以上を保つ範囲）、55Hz 以下は HPF fRolH、250Hz 以上は 2次LP fRolL で落とす。元の1次LP だけだと高域が漏れて 2k〜8kHz が全位置で +16〜24dB になった＝review1）
+    // ROLL_RUM: 転動の床の唸り（旧 0.08。2026-11-04 客室録音の走行中は 63〜157Hz がアプリより約6dB大きい（アプリが不足） → 量を上げ（T37 の継目の目立ち +6dB 以上を保つ範囲）、55Hz 以下は HPF fRolH、250Hz 以上は 2次LP fRolL で落とす（2026-11-07: fRolL 250→320Hz。実車の客室録音6本の平均で 250Hz 帯が不足していた）。元の1次LP だけだと高域が漏れて 2k〜8kHz が全位置で +16〜24dB になった＝review1）
     // HUM_K: 基本波磁束のうなり 2f1 の量（0.5 のまま。2026-11-04 客室録音[C]で 2f1 の線の周囲比は約13.7dB、アプリは 17.5〜19.9dB と目立ちすぎだが、0.3 にすると 6f1 との差が録音（14.9dB）・T35 より小さくなる → 線の目立ちは客室EQの磁気音の利得（settings.js）で下げた）
     // WIND_HF: 2kHz 以上の高域の走行音の量（下の hfLv。旧 0.4: 2026-11-04 転動の唸りに 250Hz LP を入れて高域の漏れを止めた分を補い、客室録音[C]の走行中 3.2k〜8kHz の不足 8〜21dB を 1/3oct 平均差 3.8dB まで縮めた）
-    const AMB_G = 0.1, AMB_RUM = 20, AMB_HISS = 0.12, ROLL_RUM = 2.2, HUM_K = 0.5, WIND_HF = 0.6;
-    const ch0 = out[0], ch1 = out[1], ch2 = out[2], ch3 = out[3], ch4 = out[4], ch5 = stereo ? out[5] : null, ch6 = stereo ? out[6] : null;
+    const AMB_G = 0.1, AMB_RUM = 20, AMB_HISS = 0.12, ROLL_RUM = 3.6, HUM_K = 0.5, WIND_HF = 0.36;
+    // 2026-12-31: WIND_HF 1.1→0.36、windLv の係数 3→2。録音5本の打撃と打撃の間（50%点）は 4k〜8kHz が −19〜−27dB しかなく、旧値は平均（打撃込み）に合わせたので高域の「サー」が常に鳴って打撃を埋めていた
+    // 2026-11-07: ROLL_RUM 2.2→3.6・WIND_HF 0.6→1.1（実車の客室録音6本〔YouTube 209系・211系・E233系・205系、定尺とロングレール〕の平均のオクターブ形 −22/−7/−6/−3/−4/−4/−10/−20/−26dB（31.5Hz〜8kHz）に合わせた。継目を弱めたぶん 63〜250Hz と 2kHz 以上が足りなくなった）
+    const ch0 = out[0], ch1 = out[1], ch2 = out[2], ch3 = out[3], ch4 = out[4], ch5 = stereo ? out[5] : null, ch6 = stereo ? out[6] : null, ch7 = out.length >= 8 ? out[7] : null, brOn = L.brake > 0; this.bs.tg = this.t; if (brOn !== this.brWas) { if (this.brWas === false) this.bs.clear(); this.brWas = brOn; }   // ch4/ch7=ブレーキ・空気系の左右（8ch 未満なら ch4 に左右の平均）
     const ripW = TAU * 1000 / sr, leak = TAU * 12 / sr, dmK = TAU * 4 / sr, hpK = Math.exp(-TAU * this.hpHz / sr), hpNK = Math.exp(-TAU * 250 / sr);
     const bankA = this.bankA, bankB = this.bankB, nb = bankA.length;
     // ゆらぎ: 0.5〜1.5秒ごとに目標を抽選し 0.4s で寄せる ±1dB の緩い音量変動（ブロック単位）
     if ((this.snT -= n / sr) <= 0) { this.snT = 0.5 + (this.rand2() * 0.5 + 0.5); this.snTgt = this.rand2(); }
     this.snV += (this.snTgt - this.snV) * (1 - Math.exp(-n / (sr * 0.4))); this.snG = Math.pow(10, this.snV / 20);
     const m1 = this.rotM1 / 2, m2 = this.rotM2 / 2, rph = this.rotPh, gdev = this.gdev;   // 台車ごと2台平均（L=台車A: 1,2位 / R=台車B: 3,4位、和は4台平均）
+    const mtN = this.motL && !this.dc ? this.motGain() : 0;
     // 転動音: 高速域で +8dB（30→90km/h でなめらかに）
     const rbx = Math.min(1, Math.max(0, (kmh - 30) / 60)), rBoost = 1 + 1.5 * rbx * rbx * (3 - 2 * rbx);
     // 転動音のうねり（2026-11）: 車輪の真円度誤差で1回転 fw=v/(πD) ごとに強弱。近い4軸は踏面の摩耗で周長が1〜3%違い（wDev）、
@@ -532,8 +1058,38 @@ class RailCore {
     // 転動音の係数: 粗さの折れ点 v/0.08m、接触フィルタ v/λc（区間の明るさ br で ±30%）。帯域が速度で動いて通る量が変わる分は割り戻す（音量の速度依存は rl・rBoost が受け持つ）
     const kR = 1 - Math.exp(-TAU * v / 0.08 / sr);
     this.rollBlock(this.rS, v, br); if (stereo) this.rollBlock(this.rSR, v, brR);
+    // ---- 2026-11-06 リアル化（軌道音）。旧版は転動・床の唸り・風が定常な雑音で「サー」「ゴー」が一本調子だった
+    //  (a) 粗さの場所ごとの差: レール頭頂面の粗さは数m〜1m 単位でも違う（溶接部・波状摩耗の始まり・きず）→ 転動音を距離に結びついた値ノイズで ±1.5dB 程度（2.3m と 0.7m の2つの尺度、左右で別）。
+    //      時間でなく距離に結びつくので、速いほど細かく揺れる「ザァ…ザザァ」。60m 区間の ±2dB（tg）はそのまま
+    const grL0 = this.grL || 1, grR0 = this.grR || 1;
+    this.grL = 1 + 0.16 * RailCore.vn(this.x / 2.3 + 11.1) + 0.08 * RailCore.vn(this.x / 0.7 + 3.3); this.grR = 1 + 0.16 * RailCore.vn(this.x / 2.3 + 71.9) + 0.08 * RailCore.vn(this.x / 0.7 + 47.5);
+    const grLi = (this.grL - grL0) / n, grRi = (this.grR - grR0) / n;
+    //  (b) 分岐器（駅の前後）とロングレールの接着絶縁継目（this.turnout は app が送る。Node テストは既定 0 で従来どおり）:
+    //      発車して動き出したら 75% の確率で前方 35〜105m に分岐器。停車のブレーキ（減速度 0.25m/s² 以上が1秒続き、58km/h 未満）では 75% の確率で止まる位置の 15〜50m 手前に分岐器:
+    //      停止距離 v²/2β を毎ブロック推定し直し、分岐器が前方 60m に入った時点で置く（ブレーキの立ち上がりで β が小さいうちに置くと停止位置の先になる＝review1）。
+    //      減速度 0.1m/s² 未満（力行・惰行）が2秒続いたら（速度制限の減速のあと）また置ける。止まったら、まだ1軸も通っていない前方の分の要素は消す。
+    //      ロングレール（継目OFF）では 250〜750m ごとに接着絶縁継目（落ちの小さい「トン」, α 1.0〜1.6mrad）
+    if (this.turnout) {
+      const mv = v > 0.05, dtB = n / sr;
+      if (mv && !this.tMov) { this.tCnt++; if (this.rand11() < 0.75) this.addTurnout(this.x + 35 + 70 * this.rand11()); }
+      this.tMov = mv;
+      const a = (this.vPrev - v) / dtB; this.dec += (a - this.dec) * 0.05; this.vPrev = v;
+      this.tBrk = this.dec > 0.25 ? this.tBrk + dtB : 0; this.tPow = this.dec < 0.1 ? this.tPow + dtB : 0;
+      if (this.tPow > 2) this.tArr = 0;
+      if (!mv) { this.tArr = 0; for (let k = this.spJ.length - 1; k >= 0; k--) if (!this.spJ[k].done && this.spJ[k].x > this.x + 20) this.spJ.splice(k, 1); }
+      else if (this.tArr <= 0 && this.tBrk > 1 && v < 16 && v > 2) {
+        const d = v * v / (2 * this.dec);
+        if (this.tArr === 0) { this.tArr = -1; this.tCnt++; this.tOff = Math.min(15 + 35 * this.rand11(), d - 22); this.tYes = this.rand11() < 0.75 && this.tOff > 5; }   // 低い速度から止まるとき（停止距離が短い）は手前の距離を縮める。前の軸（+14m）より先に置けないなら置かない（0.8m/s² なら約24km/h 未満で掛けたブレーキの停車では分岐器は鳴らない）
+        const ah = d - this.tOff;
+        let aMax = 0; for (const o of this.axles) aMax = Math.max(aMax, Math.abs(o)); aMax += RailCore.JP.L + 3; if (!this.tYes || ah <= aMax) this.tArr = 1; else if (ah <= 60) { this.addTurnout(this.x + ah); this.tArr = 1; }
+      }
+      if (!this.jointOn && mv && this.x > this.gNext) { if (this.gNext > 0) { this.tCnt++; const a2 = 0.001 + 0.0006 * this.rand11(); this.spJ.push({ x: this.x + 30, aL: a2, aR: a2 * (0.8 + 0.4 * this.rand11()), hL: 1e-4 * (this.rand11() - 0.5), hR: 1e-4 * (this.rand11() - 0.5), st: (this.rand11() - 0.5) * 0.04, id: 800000 + this.tCnt, done: 0 }); } this.gNext = this.x + 250 + 500 * this.rand11(); }
+      if (mv) this.irrBlock(v * n / sr, (this.jointOn ? 0.65 : 1) * (this.inCar ? 1 : 0.6));   // 溶接部・頭頂面のきず（irrAt のコメント）。定尺では継目が主役なので弱く。床下・ホームは床越しの丸め（floorEQ）が無く、客室と同じ量だと定尺より大きく割れるので弱く
+    } else this.spJ.length = 0;
+    //  (c) 風の息: 車体まわりの流れは横風・沿線の構造物で数秒単位に強弱する（±2dB 程度、時間の値ノイズ）
+    this.tAbs += n / sr; const gust = 1 + 0.2 * RailCore.vn(this.tAbs * 0.7 + 5) + 0.08 * RailCore.vn(this.tAbs * 3.1 + 9);
     if (this.dcKind === 4) this.chopBlock(c);
-    const dt = 1 / sr, JB = 4.8e-4, JR = 9, RUM = ROLL_RUM;   // 継目: 接触力の変動[N]→体の共振、レール速度[m/s]→環の共振 の換算。客室70km/h の軌道音全体で打撃の20ms RMS が中央値より約+11dB（改良前 +8dB。KATO 22-205-1 は +26dB と強調ぎみなので半分ほどに）
+    const TG = RailCore.TRK_G, dt = 1 / sr, JB = 1.1e-4, JR = 4, RUM = ROLL_RUM;   // 2026-12-31: JB 2.4e-4→1.1e-4（継目の主役を広帯域の打撃 hitAdd に移し、体の「ドスッ」を録音の 63〜250Hz の量まで下げた）。以下は旧値の決め方 → 2026-11-07: JB 4.8e-4→2.4e-4, JR 9→4（体・環の共振を作り直したのに合わせた。上の body/ring のコメント。2.0e-4 では目立ちが弱かった＝review3。2.8e-4 は客室の飽和前のピークが 2.1 になり tanh で潰れるので 2.4e-4）   // 継目: 接触力の変動[N]→体の共振、レール速度[m/s]→環の共振 の換算。軌道音 ch3 の 125〜500Hz（打撃の山 250Hz の帯域）で打撃が中央値より +7.9dB（継目なしは +5.5dB。T37）
     for (let i = 0; i < n; i++) {
       for (const key in inc) c[key] += inc[key];
       const f1 = c.f1, gate = c.gate, rps = c.rps;
@@ -593,11 +1149,22 @@ class RailCore {
           mA += h * (1 + rm[0]) * this.snG; mB += h * (1 + rm[1]) * this.snG;
         }
       }
+      // ---- 電動機のスロット・極の線（18000系の PMSM、preset.motLn）: 回転数の整数倍の次数。4台の車輪径差（rph）でうなる。強さの表は VEH.motSpec
+      if (mtN) {
+        const w = (i + 1) / n;
+        for (let q = 0; q < mtN; q++) {
+          const o = this.motL.L[q], a = o.g0 + (o.g - o.g0) * w; if (a < 1e-7 || o.n * rps > sr * 0.45) continue;
+          const x = TAU * o.n; mA += a * (Math.sin(x * rph[0]) + Math.sin(x * rph[1] + 2.1)); mB += a * (Math.sin(x * rph[2] + 4.2) + Math.sin(x * rph[3] + 0.9));
+        }
+      }
       // ---- 起動前の励磁音（PMSM, 2026-11-05）: 停車中に力行を入れると、動き出す前の約1.6秒 約1050Hz→250Hz へ下がる音（16000系東芝の録音[Y6][Y7]で発車3回とも。客室で 2fc の線より約20dB大きい）。
       //      磁極位置推定などのための注入電流で固定子が鳴ると考えられる（推定）。周波数・振幅は VEH.step の pmStart が決める。2倍音を少し
       if (c.swa > 1e-5) {
         this.swPh += c.swf / sr; this.swPh -= Math.floor(this.swPh);
-        const y = c.swa * (Math.sin(TAU * this.swPh) + 0.15 * Math.sin(2 * TAU * this.swPh + 0.6)) * this.snG;
+        let y = 0;
+        if (this.swLn) for (let q = 0; q < this.swLn.length && q < 4; q++) { let ph = this.swPs[q] + this.swLn[q][0] / sr; ph -= Math.floor(ph); this.swPs[q] = ph; y += this.swLn[q][1] * Math.sin(TAU * ph); }   // 一定の高さの線（18000系。preset.pmTone）
+        else y = Math.sin(TAU * this.swPh) + 0.15 * Math.sin(2 * TAU * this.swPh + 0.6);
+        y *= c.swa * this.snG;
         mA += y; mB += y * 0.9;
       }
       if (stereo) { ch0[i] = mA * L.mag; ch5[i] = mB * L.mag; } else ch0[i] = (mA + mB) * 0.5 * L.mag;
@@ -626,6 +1193,7 @@ class RailCore {
           let gp = this.gph[mo] + ff / sr; gp -= Math.floor(gp); this.gph[mo] = gp;
           const x = TAU * gp;
           gear += Math.sin(x) + this.gh2 * Math.sin(2 * x + 0.7) + this.gh3 * Math.sin(3 * x + 1.9) + (dc ? 0.15 * Math.sin(4 * x + 2.6) : 0);
+          if (this.ghx) for (let q = 0; q < this.ghx.length; q++) gear += this.ghx[q] * Math.sin((q + 4) * x + 2.6 + 1.7 * q);   // 4次〜（吊り掛け駆動の機関車。ホーム・車外の録音で6〜8次まで見える）
         }
         gear *= 0.25 * gA * am;
       }
@@ -651,7 +1219,8 @@ class RailCore {
       const am = am0 + amInc * (i + 1), nz = this.rand7(), nzR = this.rand7();
       this.slpPh += slpK; if (this.slpPh >= 1) this.slpPh -= 1;
       const slp = 1 + 0.3 * Math.sin(TAU * this.slpPh);
-      const roll = rl > 1e-4 ? (this.rollS(this.rS, nz, kR) + this.svfLP(this.fRolL, this.svfHP(this.fRolH, this.rumble)) * RUM * slp) * rl * am * tg : 0;
+      //  床の唸りは車体の床・台枠の共振（FLOOR）を通す（2026-11-06。旧版は 55〜250Hz の平らな帯域雑音で、「ゴー」に車体の鳴りの癖が無かった）
+      const roll = rl > 1e-4 ? (this.rollS(this.rS, nz, kR) * (grL0 + grLi * (i + 1)) + this.floorRes(this.flB, this.svfLP(this.fRolL, this.svfHP(this.fRolH, this.rumble))) * RUM * slp) * rl * am * tg : 0;
       // 継目: 各軸が継目の L 手前（jointLen の倍数 − L）を越えた瞬間に通過を登録（jointHit）。打撃そのものは継目の位置で物理モデルから出る
       this.x += v / sr;
       if (!this.jointOn || v <= 0.05 || this.jointLen !== this.jLenP) { this.jIdx = null; this.jLenP = this.jointLen; }   // 止まっている間・継目OFF・定尺変更の後は、再開した位置から数え直す（全軸が同時に鳴る「バン」を防ぐ）
@@ -661,6 +1230,14 @@ class RailCore {
         for (let q = 0; q < ax.length; q++) {
           const id = Math.floor((this.x + ax[q] + L0) / this.jointLen);
           if (id !== this.jIdx[q]) { this.jIdx[q] = id; this.jointHit(id, ax[q], this.x + ax[q] - id * this.jointLen); }
+        }
+      }
+      if (this.spJ.length && v > 0.05) {   // 分岐器・接着絶縁継目（2026-11-06）: 各軸が位置 e.x の L 手前を越えたら登録（定尺の継目と同じ物理モデル jStep で打つ）
+        const ax = this.axles, L0 = RailCore.JP.L + 0.08, S = this.spJ, all = (1 << ax.length) - 1;
+        for (let k = S.length - 1; k >= 0; k--) {
+          const e = S[k];
+          for (let q = 0; q < ax.length; q++) if (!((e.done >> q) & 1) && this.x + ax[q] + L0 >= e.x) { e.done |= 1 << q; if (this.x + ax[q] - e.x < -0.05) this.jointHitG(ax[q], this.x + ax[q] - e.x, e.aL, e.aR, e.hL, e.hR, e.st, e.id); }
+          if (e.done === all) S.splice(k, 1);
         }
       }
       let jn = 0, jnR = 0;
@@ -677,8 +1254,12 @@ class RailCore {
         jn = this.jRing(this.jB, this.jR, this.svfHP(this.jHP2, this.svfHP(this.jHP, this.svfLP(this.jLP, eB * JB))), eR * JR);
         if (stereo) jnR = this.jRing(this.jBR, this.jRR, this.svfHP(this.jHP2R, this.svfHP(this.jHPR, this.svfLP(this.jLPR, eBR * JB))), eRR * JR);
       }
+      if (this.hitQ.length || this.hitN > 0) { this.hitSample(v, dt, stereo); jn += this.hY; jnR += this.hYR; }
+      // 打撃の先端だけを丸める（2026-12-31）: 1 までは素通し、上は 2.5 へなめらかに。先端が大きすぎると出力段の tanh（入力 2 で頭打ち）で割れる。録音の波高も 20〜22dB まで
+      if (jn > 1 || jn < -1) jn = RailCore.soft(jn); if (jnR > 1 || jnR < -1) jnR = RailCore.soft(jnR);
       this.wl1 += (wn - this.wl1) * 0.15; this.wl2 += (this.wl1 - this.wl2) * 0.15;
-      const windLv = 3 * Math.pow(Math.min(1.6, kmh / 120), 3);
+      const windLv = 2 * Math.pow(Math.min(1.6, kmh / 120), 3) * gust;
+      const rt = this.rtLive > 0 || this.rtQ.length || this.rtC.length ? this.rattleSample() * L.joint : 0;   // 内装のビビり（2026-11-06）
       // 高域の走行音（2026-11-04）: 客室録音14本[C]の走行中は 3.2k〜8kHz がアプリより 8〜21dB 強い（風切りは約1.1kHz で落ちる）。車体・窓を抜ける空力音・転動の高域として
       //   2kHz 以上の広帯域を速度の2乗で足す（専用乱数 rand8。継目・転動の乱数列は変えない）
       const hfLv = WIND_HF * Math.pow(Math.min(1.6, kmh / 100), 2);
@@ -707,15 +1288,16 @@ class RailCore {
           amb += mg; ambR += mg;
         }
       }
-      ch3[i] = roll * L.roll + jn * L.joint + wind * L.wind + amb;
+      const tL = (roll * RailCore.ROLL_G * L.roll + jn * L.joint + wind * L.wind) * TG; ch3[i] = (this.inCar ? this.floorEQ(this.fqL, tL) : tL) + rt * TG + amb;   // ビビりは車内で鳴るので床越しの色を掛けない
       if (stereo) {   // 右レール側: 同じ速度で乱数・区間の状態・継目の左右ずれが独立
         const wr = this.rand2();
         this.rumbleR += (wr - this.rumbleR) * 0.02;
-        const rollR = rl > 1e-4 ? (this.rollS(this.rSR, nzR, kR) + this.svfLP(this.fRolLR, this.svfHP(this.fRolHR, this.rumbleR)) * RUM * slp) * rl * am * tgR : 0;
+        const rollR = rl > 1e-4 ? (this.rollS(this.rSR, nzR, kR) * (grR0 + grRi * (i + 1)) + this.floorRes(this.flBR, this.svfLP(this.fRolLR, this.svfHP(this.fRolHR, this.rumbleR))) * RUM * slp) * rl * am * tgR : 0;
         this.wl1R += (wr - this.wl1R) * 0.15; this.wl2R += (this.wl1R - this.wl2R) * 0.15;
-        ch6[i] = rollR * L.roll + jnR * L.joint + (this.wl2R * windLv + (hfLv > 1e-5 ? this.svfHP(this.fWindHR, this.rand8()) * hfLv : 0)) * L.wind + ambR;
+        const tR = (rollR * RailCore.ROLL_G * L.roll + jnR * L.joint + (this.wl2R * windLv + (hfLv > 1e-5 ? this.svfHP(this.fWindHR, this.rand8()) * hfLv : 0)) * L.wind) * TG; ch6[i] = (this.inCar ? this.floorEQ(this.fqR, tR) : tR) + rt * TG + ambR;
       }
-      ch4[i] = this.brakeSample(c, kmh, wn, sr, TAU) * L.brake + this.cpSample(c, sr, TAU) * L.cp;
+      const cpY = L.cp > 0 ? this.cpSample(c, sr) * L.cp : (this.cpS.idle(c, dt), 0), B = this.bs; if (brOn) B.sample(c, c.vms * 3.6);
+      if (ch7) { ch4[i] = (brOn ? B.yL * L.brake : 0) + cpY; ch7[i] = (brOn ? B.yR * L.brake : 0) + cpY; } else ch4[i] = (brOn ? (B.yL + B.yR) * 0.5 * L.brake : 0) + cpY;
     }
     if (this.blw) this.blowerBlock(ch2, n, L);   // ブロアー（機関車）: 機械音chへ
   }
@@ -879,116 +1461,50 @@ class RailCore {
     return F;
   }
 
-  /* ---- ブレーキ音（1サンプル）----
-   *  BVE/openBVE の区分に対応: 制輪子摩擦（[Others] Shoe: 低速ほど大きく高い）、込め（中継弁の給気）、ブレーキ弁の排気（BpDecomp）、緩め（BcRelease）、非常（Emergency）、
-   *  ＋鳴き・停止直前のきしみ・停止衝撃。方式の違いは this.brk（プリセットの air）で切り替える */
-  brakeSample(c, kmh, wn, sr, TAU) {
-    const bc = c.bc, mov = Math.min(1, kmh / 0.6), B = this.brk, cast = B.shoe === 'cast';
-    this.wph += c.wrps / sr; this.wph -= Math.floor(this.wph);
-    // 1) 制輪子摩擦: 摩擦係数は低速ほど上がる（鋳鉄 μ∝(v+100)/(5v+100)、合成は緩やか）→ 停止に向けて「シャー」が大きく・高くなる。openBVE の sound.cfg 仕様の [Others] Shoe「pitch は速度に反比例、音量は速度が上がると下がる」
-    //    （https://openbve-project.net/documentation/HTML/train_sound_cfg.html）に合わせた。発生源の仕事率 μNv は v→0 で0になるので、約2km/h以下は sqrt(v/(v+1.5)) で消す。
-    //    帯域の中心は 60km/h 約1.4kHz → 停止直前 約2kHz（256サンプルごとに更新）。両抱き踏面は約+3dB。T車のディスクは高めの「シュー」を少し
-    if ((this.frTick -= 1) <= 0) {
-      this.frTick = 256; const u = kmh / (kmh + 25);
-      this.svfSet(this.fFrM, 2000 - 900 * u); this.svfSet(this.fFrH, 3800 - 600 * u); this.svfSet(this.fCreak, cast ? 800 : 1000);
+  /* 空気圧縮機（1サンプル）。c.cp=回転比, c.cpP=通電, c.cpL=負荷, c.hP=停止後の排気。運転音は core/cp-core.js（2026-12-31 実車録音から作り直し）、停止後の排気は噴流音 airJet */
+  cpSample(c, sr) {
+    const hP = c.hP, S = this.cpS; let y = c.cp > 1e-3 || c.cpP > 0.5 || S.clk > 1e-4 ? S.sample(c, this.cpKind) : 0;
+    const JT = this.jets || this.setupJets();
+    if (hP > 1e-4 || JT.P.on) {
+      if (this.cpSetK !== this.cpKind) { const D = CpSynth.defs()[this.cpKind] || CpSynth.defs().acRecip; this.cpG = D.pg === 'hi' ? 0.55 : 0.7; this.cpSetK = this.cpKind; this.svfSet(this.fCpP, D.pg === 'hi' ? 2600 : 1100); }
+      const nz = this.rand6(); y += this.airJet(JT.P, this.svfBP(this.fCpP, nz) * 1.0 + this.svfBP(this.fCpP2, nz) * 0.45, hP, 0.5) * this.cpG;
     }
-    const mu = cast ? (kmh + 100) / (5 * kmh + 100) * 1.6 : 0.62 + 0.38 * 25 / (kmh + 25);
-    const fr = bc * mu * Math.sqrt(kmh / (kmh + 1.5)) * (1 + 0.25 * Math.sin(TAU * this.wph)) * mov * (B.clasp ? 1.4 : 1);
-    let y = fr * (this.svfBP(this.fFrM, wn) * 0.95 + this.svfBP(this.fFrL, wn) * 1.1 * (1 - Math.min(0.75, kmh / 80)) + this.svfBP(this.fFrH, wn) * 0.45 * (0.4 + 0.6 * Math.min(1, kmh / 40)));
-    if (B.disc > 0) y += this.svfBP(this.fDisc, wn) * bc * B.disc * 0.5 * Math.sqrt(kmh / (kmh + 5)) * mov;
-    // 2) ブレーキ鳴き「キーー」（実車 211系の停車直前を測定: J7Nx2qwMIP4 高尾着）: 約15km/hから弱く出始め、止まる直前の約2秒が最大、停止で止む。
-    //    同時に2〜5本（3.3/4.8〜5.0/5.6/6.1〜6.3/6.7kHz 付近と2倍音）。1本あたり1〜3秒続き、停止直前は少し上ずる。車輪モード this.squeal × 車種ごとの散らし
-    const SQ = this.sqV || (this.sqV = []);
-    if ((this.sqTimer -= 1 / sr) <= 0) {
-      this.sqTimer = 0.1;
-      const near = kmh < 15 && kmh > 0.05 && bc > 0.12 ? 1 - kmh / 15 : 0;
-      const p = Math.min(0.5, (0.15 + near) * near * bc * 0.9 * (kmh < 3 ? 2 : 1));   // 15km/h付近から弱く間欠的に、止まる直前ほど頻繁に
-      if (SQ.length < 5 && this.rand5() * 0.5 + 0.5 < p) {
-        const m = this.squeal, k = Math.floor((this.rand5() * 0.5 + 0.5) * m.length) % m.length;
-        SQ.push({ f: m[k] * (1 + 0.012 * this.rand5()), ph: 0, a: 0, tgt: (0.25 + 0.75 * near) * (0.5 + 0.5 * Math.abs(this.rand5())), life: 0.8 + 2.2 * Math.abs(this.rand5()), age: 0, lfo: Math.abs(this.rand5()) });
-      }
-    }
-    let sq = 0;
-    const endBoost = kmh < 3 && kmh > 0.03 ? 1 + 1.5 * (1 - kmh / 3) : 1;
-    for (const v of SQ) {
-      v.age += 1 / sr;
-      const on = v.age < v.life && kmh > 0.03 && bc > 0.08;
-      v.a += ((on ? v.tgt * endBoost : 0) - v.a) * (1 - Math.exp(-1 / (sr * (on ? 0.15 : kmh > 0.03 ? 0.3 : 0.04))));
-      const glide = kmh < 3 ? 1 + 0.03 * (1 - kmh / 3) : 1;
-      v.lfo += 5.3 / sr; v.ph += v.f * glide * (1 + 0.003 * Math.sin(TAU * v.lfo)) / sr; v.ph -= Math.floor(v.ph);
-      sq += (Math.sin(TAU * v.ph) + 0.3 * Math.sin(2 * TAU * v.ph) + 0.06 * Math.sin(3 * TAU * v.ph)) * v.a * (0.85 + 0.15 * Math.sin(TAU * v.lfo * 2.7));
-    }
-    if (SQ.length && (this.sqTimer === 0.1)) this.sqV = SQ.filter(v => v.a > 1e-4 || v.age < v.life);
-    y += sq * 0.22 * mov;
-    // 3) 停止直前のきしみ「ギギッ」（スティックスリップ）。鋳鉄は低く強い
-    if (kmh < 5 && kmh > 0.03 && bc > 0.25) {
-      this.crPh += (9 + kmh * 5) / sr; this.crPh -= Math.floor(this.crPh);
-      const g = Math.max(0, Math.sin(TAU * this.crPh)); y += this.svfBP(this.fCreak, wn) * g * g * g * bc * (1 - kmh / 5) * (cast ? 2.2 : 1.6);
-    }
-    // 4) 込め「シュッ」（BC圧の上昇率）: 電気指令式は床下の中継弁の給気、電磁直通は電磁弁の給気がはっきり、自動空気は BC が BP 減圧に遅れて静かに込まる
-    y += this.svfBP(this.fHisA, wn) * Math.min(2.5, c.hA) * (B.brake === 'seld' ? 0.6 : B.brake === 'auto' ? 0.3 : 0.5);
-    //    運転台のブレーキ弁の空気音 hB: 自動空気＝込めでブレーキ管を減圧する排気「シューー」（openBVE の BpDecomp）、電磁直通＝込めの給気「シュッ」と緩めの排気「プシュッ」。電気指令式には無い
-    if (c.hB > 1e-4) y += (this.svfBP(this.fHisB, wn) * 0.9 + this.svfBP(this.fHisB2, wn) * 0.35 + this.svfBP(this.fHisB3, wn) * 0.3) * c.hB * (B.brake === 'auto' ? 0.55 : 0.5);
-    // 5) 緩め「プシュー」（実車の緩解音: 150〜1000Hzほぼ平坦、1〜2kHzが+4dB、3〜5kHz −6dB、7kHz −11dB）。電磁直通はブレーキ弁からも抜けるので少し大きい
-    y += (this.svfBP(this.fHisR, wn) * 0.9 + this.svfBP(this.fHisR3, wn) * 0.55 + this.svfBP(this.fHisR2, wn) * 0.26) * Math.min(2.5, c.hR) * 0.75 * (B.brake === 'seld' ? 1.15 : 1);
-    // 6) 非常「ブシューーッ」: BP を大気へ一気に抜く（低めで太い）。電気指令式は非常電磁弁の給気で短い
-    if (c.hE > 1e-4) y += (this.svfBP(this.fHisE, wn) * 1.0 + this.svfBP(this.fHisEL, wn) * 0.8 + this.svfBP(this.fHisE2, wn) * 0.6 + this.svfBP(this.fHisE3, wn) * 0.25) * c.hE * (B.brake === 'ecb' ? 0.8 : 1.2);
-    // 7) 停止時の衝撃「カックン」（車体の前後揺り戻し）
-    if (this.stopEnv > 1e-4) { y += (this.svfBP(this.fStop, wn * 30 * this.stopEnv) * 1.0 + this.svfBP(this.fStopN, wn) * 0.6 * this.stopEnv); this.stopEnv *= Math.exp(-1 / (sr * 0.09)); }
     return y;
   }
-  /* ---- 空気圧縮機の音の定義（形式ごと）。周波数は全速時。数値は方式の構造からの推定（録音での単独測定なし）----
-   *  recip: fr=クランク回転[Hz]、cyl=1回転内の各シリンダの吐出の強さ（2段圧縮は低圧・高圧で強弱→「ドコドコ」）、th=打撃の胴鳴り[Hz]、clat=弁の「カタカタ」、air=吸排気の「シュッ」
-   *  rot（スクリュー/スクロール）: lobe=歯の通過音[Hz]、harm=その倍音の振幅、jit=揺らぎ、noise=吐出の広帯域
-   *  hum=電動機のうなり [[Hz, 振幅, 1=回転に比例 / 0=電源周波数で一定（SIV/MG 440V 60Hz の2倍=120Hz）]]、g=全体の音量（旧型レシプロを基準に、スクリュー約−6dB・スクロール約−9dB。低騒音形の目安で推定）、pg=停止後の排気の帯域（'hi'=除湿装置・アンローダの「シュー」/ 'lo'=ドレンの太い「ボシュッ」）*/
-  static cpDefs() {
-    return {
-      dcRecip: { type: 'recip', fr: 13.5, cyl: [1, 0.55], th: 68, clat: 0.55, air: 0.6, hum: [[13.5 * 23, 0.05, 1], [13.5 * 46, 0.02, 1]], g: 0.75, pg: 'lo' },
-      acRecip: { type: 'recip', fr: 16.2, cyl: [1, 0.6], th: 80, clat: 0.4, air: 0.5, hum: [[120, 0.12, 0], [16.2 * 36, 0.03, 1], [360, 0.03, 0]], g: 0.65, pg: 'lo' },
-      oilFree: { type: 'recip', fr: 24.2, cyl: [1, 0.8, 0.9], th: 115, clat: 0.75, air: 0.45, hum: [[120, 0.07, 0], [24.2 * 36, 0.025, 1]], g: 0.55, pg: 'hi' },
-      loco: { type: 'recip', fr: 12, cyl: [1, 0.5], th: 55, clat: 0.6, air: 0.8, hum: [[12 * 25, 0.06, 1], [12 * 50, 0.02, 1]], g: 0.95, pg: 'lo' },
-      screw: { type: 'rot', lobe: 245, harm: [1, 0.55, 0.3, 0.16, 0.08], jit: 0.004, noise: 0.5, hum: [[120, 0.07, 0], [49, 0.05, 1]], g: 1.2, pg: 'hi' },
-      scroll: { type: 'rot', lobe: 48, harm: [1, 0.45, 0.35, 0.2, 0.12, 0.08], jit: 0.002, noise: 0.25, hum: [[120, 0.05, 0]], g: 1.0, pg: 'hi' },
-    };
+  rand6() { let x = this.seed6; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.seed6 = x >>> 0; return this.seed6 / 4294967296 * 2 - 1; }   // 停止後の排気専用（他の音の乱数列を乱さない）
+  /* ---- 空気の噴流音（2026-11-06 リアル化）: 込め・ブレーキ弁・緩め・非常・空気圧縮機の停止後の排気に共通。
+   *  旧版は白色雑音を固定の帯域フィルタに通して包絡を掛けただけで、定常な「サー」（ラジオの雑音）に聞こえた。実際の排気音との違いを4つ足す:
+   *  (1) 乱流のゆらぎ: 噴流の渦は大きさがそろわないので音量が数〜数十Hz で ±2dB ほど揺れる（2段LP 18Hz の雑音で振幅変調、標準偏差 約0.22）
+   *  (2) 流量で音色が下がる: 噴流音の山の周波数は流速に比例（ストローハル数 ≈0.2·U/D）、音の強さは U^4 程度 → 抜けるほど暗く「プシューゥ」と下がる。
+   *      1次LP の折れ点を 10kHz·e^0.8（e=流量の包絡、e=1 でほぼ素通し＝従来の音色、e=0.2 で約2.8kHz、e=0.05 で約0.9kHz）。緩めの尾（T34 の −10〜−16dB が数秒）は暗い「シューゥ」になる
+   *  (3) 排気管・消音器の気柱共振: 長さ L の管の 1/4 波長共振 (2k−1)·343/4L を Q3 で少し足す（白色雑音の平らさをくずす。L は音ごと: 中継弁 0.22m、ブレーキ弁 0.35m、非常 0.5m、除湿装置 0.15m）
+   *  (4) 弁が開く瞬間の「パッ」: e が 0.12s の追従値より 0.2 以上速く上がったら1回だけ（強さは開き始め 25ms の立ち上がりの速さ）、短い雑音（約9ms で減衰）＋弁体の鳴り 2.4kHz ＋管の低い「ポ」（1次共振）
+   *  数値は物理の形からの推定（録音での単独測定なし）。帯域の形と量・包絡は従来の値（緩めは実車53件の中央値、T34）のまま */
+  setupJets() {
+    const mk = (L, pop) => { const f = 343 / (4 * L); return { P: [1, 3, 5].map((k, i) => Object.assign(this.svf(k * f, 3), { g: [0.45, 0.3, 0.2][i] })), f1: f, pop, tlp: 0, tb: 0, tb2: 0, sl: 0, pE: 0, pW: 0, arm: 1, pPh: 0, tick: 0, kL: 1, on: 0, fP: this.svf(2400, 2.5) }; };
+    this.seed9 = 192837; this.jKT = 1 - Math.exp(-6.283185307179586 * 18 / this.sr);
+    return (this.jets = { P: mk(0.15, 1.1) });
   }
-  rand6() { let x = this.seed6; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.seed6 = x >>> 0; return this.seed6 / 4294967296 * 2 - 1; }   // 空気圧縮機専用（他の音の乱数列を乱さない）
-  /* ---- 空気圧縮機（1サンプル）。c.cp=回転比(起動で上昇・停止で惰性)、c.cpL=負荷、c.hP=停止後の排気 ----
-   *  レシプロ: クランク1回転にシリンダ数ぶんの吐出 → 胴鳴りの減衰正弦「ド」＋弁の打撃「カタ」＋吐出の「シュッ」。回転が落ちると間隔が開いて「ドッ…ドッ…」と止まる
-   *  スクリュー/スクロール: 歯の通過音の唸り「ウィーン」＋吐出の広帯域。スクリューは無負荷で回り出し、負荷が掛かると音が太くなる */
-  cpSample(c, sr, TAU) {
-    const run = c.cp, ld = c.cpL, hP = c.hP;   // c.cpP=通電（電源周波数のうなり）
-    if (run < 1e-3 && hP < 1e-3) return 0;
-    if (this.cpSetK !== this.cpKind) { const D = RailCore.cpDefs(); this.cpD = D[this.cpKind] || D.acRecip; this.cpSetK = this.cpKind; this.svfSet(this.fCpP, this.cpD.pg === 'hi' ? 2600 : 1100); }
-    const D = this.cpD, nz = this.rand6(), hp = this.cpHp;
-    let y = 0;
-    if (run > 1e-3) {
-      if (D.type === 'recip') {
-        this.cpPh += D.fr * run / sr; this.cpPh -= Math.floor(this.cpPh);
-        const nC = D.cyl.length, u = this.cpPh * nC, k = Math.floor(u) % nC, fu = u - Math.floor(u);
-        if (k !== this.cpCyl) {   // 吐出（弁が開く瞬間）: 胴鳴りと弁の打撃を起こす。強さは負荷と回転で
-          this.cpCyl = k; const a = D.cyl[k] * (0.35 + 0.65 * ld) * Math.min(1, run * 1.3);
-          this.cpTh = Math.max(this.cpTh * 0.5, a); this.cpThP = 0; this.cpCl = Math.max(this.cpCl, a);
-        }
-        this.cpThP += D.th / sr; if (this.cpThP > 64) this.cpThP -= 64;
-        y += Math.sin(TAU * this.cpThP) * this.cpTh * 0.9 + Math.sin(TAU * this.cpThP * 2.4) * this.cpTh * 0.25;
-        this.cpTh *= this.cpKTh;
-        y += this.svfBP(this.fCpC, nz) * this.cpCl * D.clat * 1.4; this.cpCl *= this.cpKCl;
-        const sw = Math.sin(Math.PI * fu); y += this.svfBP(this.fCpA, nz) * sw * sw * ld * run * D.air * 0.5;   // 吸排気の流れ
-      } else {
-        this.cpLp += (nz - this.cpLp) * 0.0005;
-        this.cpPh += D.lobe * run * (1 + D.jit * this.cpLp * 20) / sr; this.cpPh -= Math.floor(this.cpPh);
-        const h = D.harm, w = (0.45 + 0.55 * ld) * run * run;
-        for (let q = 0; q < h.length; q++) y += Math.sin(TAU * (q + 1) * this.cpPh + q * 0.7) * h[q] * w * 0.12;
-        y += this.svfBP(this.fCpN, nz) * D.noise * (0.3 + 0.7 * ld) * run * 0.35;
-      }
-      for (let q = 0; q < D.hum.length && q < 8; q++) {   // 電動機のうなり（電源周波数の2倍・回転に比例する線）
-        const [f, a, follow] = D.hum[q]; hp[q] += (follow ? f * run : f) / sr; hp[q] -= Math.floor(hp[q]);
-        y += Math.sin(TAU * hp[q]) * a * (follow ? Math.min(1, run * 2) : c.cpP);   // 電源周波数の線は通電中だけ（停止の瞬間に消え、回転に比例する線は惰性で下がる）
-      }
+  rand9() { let x = this.seed9; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.seed9 = x >>> 0; return this.seed9 / 4294967296 * 2 - 1; }   // 噴流音専用（他の音の乱数列を乱さない）
+  /* 噴流音1サンプル。x=帯域の形を作った雑音（e=1 の音色）, e=流量の包絡（VEH の hP など、方式ごとの音量の係数を掛ける前）, g=音量の係数。音の振幅は従来どおり e·g。戻り値=音 */
+  airJet(J, x, e, g) {
+    const sr = this.sr, r = this.rand9();
+    J.tb += (r - J.tb) * this.jKT; J.tb2 += (J.tb - J.tb2) * this.jKT;
+    if ((J.tick -= 1) <= 0) { J.tick = 32; J.kL = 1 - Math.exp(-6.283185307179586 * Math.min(16000, Math.max(700, 10000 * Math.pow(Math.max(0, e), 0.8))) / sr); }
+    // (4) 弁が開く瞬間
+    if (J.arm && e - J.sl > 0.2) { J.arm = 0; J.pW = sr * 0.025; J.pPh = 0; } else if (!J.arm && (e < J.sl || e < 0.02)) J.arm = 1;   // 1回鳴ったら、流量が減り始める（追従値を下回る）か止まるまで鳴らさない
+    if (J.pW > 0) { J.pW--; J.pE = Math.max(J.pE, Math.min(1.5, (e - J.sl) * 2) * J.pop); }   // 開き始めの 25ms の立ち上がりの速さで強さが決まる
+    J.sl += (e - J.sl) * (1 / (sr * 0.12));
+    J.tlp += (x - J.tlp) * J.kL;
+    let s = J.tlp; for (let k = 0; k < 3; k++) s += this.svfBP(J.P[k], J.tlp) * J.P[k].g;
+    let y = s * e * g * Math.max(0, 1 + J.tb2 * 15.6);   // 15.6: 2段LP(18Hz)の一様雑音の標準偏差 約0.0141 → 約0.22（±2dB 程度）
+    if (J.pE > 1e-4) {
+      J.pPh += J.f1 / sr; J.pPh -= Math.floor(J.pPh);
+      y += (this.svfBP(J.fP, r) * 1.6 + x * 0.8 + Math.sin(6.283185307179586 * J.pPh) * 0.25) * J.pE * g;
+      J.pE *= Math.exp(-1 / (sr * 0.009));
     }
-    // 停止後の排気: 除湿装置の再生・アンローダ「シューー」/ 旧型のドレン「ボシュッ」
-    if (hP > 1e-4) y += (this.svfBP(this.fCpP, nz) * 1.0 + this.svfBP(this.fCpP2, nz) * 0.45) * hP * 0.5;
-    return y * D.g;
+    J.on = e > 1e-5 || J.pE > 1e-4 || J.pW > 0 ? 1 : 0; if (!J.on) { J.sl = 0; J.arm = 1; }   // 鳴り終わったら次の「パッ」に備える
+    return y;
   }
 
 }
@@ -998,7 +1514,7 @@ class RailCore {
  * セグメント: {f:開始インバータ周波数Hz, m:'a'(非同期)|'s'(同期)|'w3'(広域3パルス)|'1p',
  *              n:同期パルス数, fc:数値|[開始,終了](区間内で f1 に比例して変化), steps:[[f1,fc],..](段階キャリア),
  *              rnd:ランダム変調幅Hz, lv:2|3(レベル数。省略時はプリセットの lv)}
- * poles（プリセット）: 主電動機の極数（省略=4。f1=回転数×極数/2。16000系の PMSM は6）
+ * poles（プリセット）: 主電動機の極数（省略=4。f1=回転数×極数/2。16000系・18000系1次車の PMSM は6、18000系2次車は8）
  * segs=力行用、bsegs=回生ブレーキ用（無ければ segs を流用）。
  * fRand:[下限,上限] … 力行・回生とも、その境界を跨ぐたびに切替点を抽選（f は表示用の代表値）。
  *   範囲±1Hz の外に出るまで値を固定するヒステリシス付き（同じ境界を行き来しない）。回生側はブレーキ投入ごとにも抽選
@@ -1009,7 +1525,8 @@ class RailCore {
  * gearLv（プリセット）: 歯車音の量の倍率（既定1。2026-11-04 客室録音と比べて歯車の線が強すぎた形式だけ下げた。209系は録音と合っていたので1のまま）
  * 2026-11-05 追加（16000系東芝で使用。省略時は従来どおり）: krAsync 非同期だけの電磁力の空間2p次項の重み（コアの kr。2fc±2f1・4fc±2f1 の側帯の強さ。0/省略=kr 0.01）,
  *   magLv PWM 由来の磁気音の倍率（うなり hum/pm6 には掛からない。既定1）, cabMag 客室だけの磁気音の増減[dB]（app/audio.js applyPos）, pm6 PMSM の 6f1（2f1 のうなりとの振幅比）,
- *   pmStart 停車中から力行を入れたとき動き出すまでの励磁音の長さ[s]（1050→250Hz へ下がる音。VEH.step）, pmLv その音量, gearH 歯車のかみ合い2・3次の振幅 [2次, 3次]（既定 [0.4, 0.2]）
+ *   pmStart 停車中から力行を入れたとき動き出すまでの励磁音の長さ[s]（1050→250Hz へ下がる音。pmTone があれば一定の高さの音。VEH.step）, pmLv その音量,
+ *   pmTone { ln:[[Hz, 比]…], v:止まる直前に鳴り始める速度[km/h](0=鳴らさない), tail:停車後に鳴る秒数 }（18000系）, motLn 電動機のスロット・極の線 { v:[速度], L:[[次数, [客室で歯車1次を0dBとした強さdB], 回生で足すdB]…] }（18000系。VEH.motSpec）, gearH 歯車のかみ合い2・3次の振幅 [2次, 3次]（既定 [0.4, 0.2]）
  * fB:Hz（プリセット）… '1p'/'w3' の無いパターンの全電圧点（既定60Hz）。指定時は w3 終端と同じく同期パルスが残る程度の過変調(a≈2.8)で頭打ち（東急2020系の27P）
  * 出典: [A]VvvfGeeks/YAML-Files  [B]VVVF名鑑 vvvfdb.stars.ne.jp（解析画面スペクトログラムの画素読取り、誤差±3〜5%）
  *       [C]YouTube実車録音をブラウザ内で再生しながらスペクトル測定（音声は保存せず。E233: nQbm3cKC5Dk, hP2VTergTf0）
@@ -1183,13 +1700,39 @@ const PRESETS = {
       '録音[Y4]をブラウザ内でFFT(2026-11-04、音声は保存せず): 発車から 1000/2000/3000/4000Hz を中心に側帯が開く(fc±3f1・2fc±2f1・3fc±3f1・4fc±2f1)→ 非同期 fc≈1000Hz 一定。線は細くランダム変調なし(旧値 rnd300 は誤り)。' +
       '加速中の f1≈114Hz(約48km/h)までキャリアの線があり、f1≈122Hzで消え以後は f1 の倍数の線だけ(同期多パルスの線は見えない)→ 1P 116Hz(定格115Hzとほぼ一致)。' +
       '速度は歯車の線(14fr=4.67f1、その2〜4倍)と磁気音の 2f1・4f1・6f1・12f1 の比から 6極と確かめた(加速約3.0・減速約2.7〜3.0km/h/s、ATO運転)。最も強いのは歯車14fr、次いで 6f1・2f1（コアの磁気うなりは 2f1・4f1 だけで、6f1 は未対応）。非常減速度4.7[W]は、モデルの非常＝常用×1.1(4.1)の共通の作りのため合わせていない' },
-  metro18000: { name: '東京メトロ18000系 (三菱SiC・PMSM)', maker: '三菱', device: 'SiC', lv: 2, motor: 'PMSM', units: 2, ctrl: '1C1M×4',
-    gear: [14, 99], wheel: 0.86, accel: 3.3, vmax: 110, decel: 4.0, fade: 3,
+  /* 18000系（2026-12-31 に1次車・2次車へ作り分け。旧: 1形式で極数4のまま・PWM の音が主役の推定だった）
+   *   客室録音 1次車 [Y18a] T3uA3ogHEoI・R2EXSPTkCAU（18101F/18102F）、2次車 [Y18b] Kz00jD9tESE（18112F）、ホーム 1次車 B6KnT-5Bu0k・2次車 QzlNtvIeVZM をページ内で次数分析（音声は保存していない）:
+   *   ・歯車 14fr（fr=電動機の回転数）と、他の線の比から極数を確かめた: 1次車は 2f1=6fr → 6極、2次車は 2f1=8fr → 8極
+   *   ・1次車: 18fr(6f1)・36fr(12f1) が発車直後に歯車と並ぶ強さ、速度が上がると弱まる。回生中は高い次数が強くなる。停車直前に約2500Hz(=2fc) の幅の広い弱い帯 → 非同期 1250Hz
+   *   ・2次車: 44fr(11f1) が低速で歯車より強く、「ヒューン」と上がる主役（48スロット・8極の 48∓4）。52fr・88fr も。ホームでも 350〜2000Hz を走るこの線が最も強く、10kHz までキャリアの線は見えない
+   *   ・motLn の表＝歯車の1次の線を0dBとした客室での強さ（力行。3つ目は回生のとき足すdB。測った速度の間と両端は推定で埋めた）。歯車の2次・3次は gearH */
+  metro18000: { name: '東京メトロ18000系1次車 (三菱SiC・東芝PMSM)', maker: '三菱', device: 'SiC', lv: 2, motor: 'PMSM', poles: 6, units: 2, ctrl: '1C1M×4',
+    gear: [14, 99], wheel: 0.86, accel: 3.3, vmax: 110, decel: 3.5, fade: 0, pureElec: 1, fB: 105, slotLv: 0,
     segs: [{ f: 0, m: 'a', fc: 1250, rnd: 60 }, { f: 45, m: 's', n: 27 }],
-    modes: [[800, 11, 1], [1300, 7, 0.6], [2000, 10, 0.5], [3300, 12, 0.3], [4800, 5, 0.18]],
-    bconf: '低', bnote: '資料なし→力行と同じ(推定)。純電気ブレーキかは未確認',
-    conf: '仕様は高 / パターンは三菱フルSiC車の傾向からの推定(低)', src: '[W] [B]tokyu.html(三菱SiCの傾向)',
-    note: '1次車=三菱(MAP-214)。非同期1250Hz→27Pは同社SiC車の傾向で、27P切替点45Hzは推定。2次車以降は日立製' },
+    motLn: { v: [3, 12, 20, 30, 36, 45, 54, 62, 69, 80, 96, 110], L: [
+      [6, [-8, -8, -8, -8, -8, -8, -8, -9, -10, -10, -11, -12], 0],
+      [18, [0, 0, 0, -1, -2, -6, -16, -16, -8, -22, -12, -14], [0, 0, 0, 0, 0, 3, 5, 6, 3, 8, 2, 2]],
+      [36, [2, 4, 5, 3, -8, -24, -27, -29, -30, -29, -28, -28], [0, 0, 0, 1, 3, 7, 12, 15, 17, 18, 18, 18]],
+      [54, [-20, -20, -22, -24, -26, -28, -30, -30, -32, -33, -34, -35], [0, 0, 0, 3, 6, 14, 22, 22, 17, 13, 12, 12]]] },
+    pmStart: 1.5, pmLv: 0.02, pmTone: { ln: [[173, 1], [340, 0.3], [510, 0.2]], v: 5, tail: 2 },
+    modes: [[2500, 5, 1], [3750, 8, 0.4], [1300, 7, 0.3], [800, 8, 0.2]], krAsync: 2.5, hum: 0, magLv: 0.05, cabMag: -6, gearH: [0.2, 0.05],
+    bconf: '中(停車直前まで電気ブレーキ＝録音の低速の減速中に 2fc の帯) / パターンは低', bnote: '資料なし→力行と同じ(推定)',
+    conf: '仕様・極数・音の線は高〜中(録音で測定) / 27P への切替点は推定(客室では PWM の線がほとんど聞こえず確かめられない)', src: '[W] ja.wikipedia 東京メトロ18000系 [C]YouTube T3uA3ogHEoI, R2EXSPTkCAU, B6KnT-5Bu0k',
+    note: '18101F〜18111F。三菱 MAP-214-15V336(フルSiC)＋東芝製の6極 全密閉PMSM 205kW。非同期1250Hz→27P(切替点45Hzは推定)。発車直後は 12f1・6f1 の「ブーン」が歯車と並び、速くなると歯車が主役。発車前と停車の前後に約173Hzの低い励磁音（実車は発車の約3秒前から。待ち時間を1.5秒に短くした）' },
+  metro18000_2: { name: '東京メトロ18000系2次車 (日立SiC・8極PMSM)', maker: '日立', device: 'SiC', lv: 2, motor: 'PMSM', poles: 8, units: 2, ctrl: '1C1M×4',
+    gear: [14, 99], wheel: 0.86, accel: 3.3, vmax: 110, decel: 3.5, fade: 0, pureElec: 1, slotLv: 0,
+    segs: [{ f: 0, m: 'a', fc: 2000 }, { f: 140, m: '1p' }],
+    motLn: { v: [3, 12, 20, 30, 36, 45, 54, 65, 75, 83, 91, 110], L: [
+      [44, [1, 3, 7, 5, 3, 0, -7, -20, -23, -30, -33, -36], 4],
+      [52, [-12, -10, -6, -9, -10, -13, -20, -32, -36, -42, -45, -48], 4],
+      [88, [-16, -14, -10, -13, -18, -24, -34, -45, -50, -55, -58, -60], 4],
+      [8, [-8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -9, -10], 0],
+      [24, [-12, -12, -12, -13, -14, -15, -16, -20, -23, -26, -28, -30], 0]] },
+    pmStart: 1.5, pmLv: 0.008, pmTone: { ln: [[492, 1], [533, 1]], v: 0, tail: 5 },
+    modes: [[4000, 6, 1], [2000, 8, 0.2], [800, 8, 0.2]], krAsync: 2.5, hum: 0, magLv: 0.01, cabMag: -6, gearH: [0.25, 0.05],
+    bconf: '中(停止直前まで電気ブレーキの線が続く) / パターンは低', bnote: '資料なし→力行と同じ(推定)',
+    conf: '仕様・極数・音の線は高〜中(録音で測定) / キャリア周波数・1Pへの切替点は推定(客室でもホームでも 10kHz までキャリアの線が見えない)', src: '[W] ja.wikipedia 東京メトロ18000系 dic.pixiv.net 東京メトロ18000系 2nd-train.net 59779, 64387 [C]YouTube Kz00jD9tESE, QzlNtvIeVZM',
+    note: '18112F〜(2025年4月営業開始)。日立 VFI-HR4420E(フルSiC。17000系8両編成と同じ)＋8極 全密閉PMSM 205kW。電動機のスロットの線 44fr が「ヒューン」と上がる音が主役で、インバータの音はほとんど聞こえない。発車前と停車後に約500Hz(492＋533Hz)の励磁音（実車は発車の約3秒前から。待ち時間を1.5秒に短くした）' },
   /* ---- 2026-10-05 追加: 223系2000番台 / 313系 / 東急2020系 / 小田急1000形（[B]名鑑解析画面の画素読取り＋[W]） */
   jrw223: { name: 'JR西日本223系2000番台 (日立3レベルIGBT・ソフト更新前)', maker: '日立', device: 'IGBT', lv: 3, ctrl: '1C1M', gear: [15, 98], wheel: 0.86, accel: 2.5, vmax: 130, decel: 4.3, fade: 6,
     segs: [{ f: 0, m: 'a', fc: 500, pol: 'dp4' }, { f: 21.6, m: 'a', fc: [500, 1000], pol: 'dp4' }, { f: 30.6, m: 'a', fc: 1000 }, { f: 47.2, m: 'w3' }, { f: 58.8, m: '1p' }],
@@ -1251,7 +1794,7 @@ const PRESETS = {
   /* ---- 211系（motor:'DC', dc.type:'ae'）: 直巻電動機 MT61×8（1C8M）。抵抗制御 直列13→渡り→並列11 は 8500 と同じ状態機械、その後は界磁添加励磁で無段の弱め界磁（VEH.stepAE）。
    *  φ=磁束比、β=界磁率（表示）。直巻の飽和 g(β)=β(1+sat)/(β+sat) で β=35% → φ=0.5（MT61: 全界磁1540rpm / 35%界磁3080rpm）になるよう sat を決めた。
    *  回生（添加励磁）: rgPar[km/h] 以上で掛けると並列で開始、rgSw で直列へ切替（抵抗を挿入→電流が swT 秒 swDip 倍に落ちる）、fade で失効 → 空気 */
-  jnr211: { name: '国鉄211系 (MT61 界磁添加励磁)', maker: '国鉄/JR', device: '抵抗+添加励磁', lv: 2, motor: 'DC', ctrl: '1C8M (CS57A)', slots: 42,
+  jnr211: { squeal: [4920, 4250, 6600, 4860, 4120, 7700, 4980, 4330], name: '国鉄211系 (MT61 界磁添加励磁)', maker: '国鉄/JR', device: '抵抗+添加励磁', lv: 2, motor: 'DC', ctrl: '1C8M (CS57A)', slots: 42,
     gear: [16, 83], wheel: 0.86, accel: 2.4, vmax: 110, decel: 3.5, fade: 30,
     dc: { type: 'ae', ser: 13, par: 11, Ra: 0.06, I0: 0.55, Ihi: 1.106, Ibr: 0.90, Iwf: 1.0, vB: 51, phiMin: 0.5, phiP4: 0.7, sat: 1.1667, fch: 180,
       rgPar: 78, rgSw: 60, swT: 0.45, swDip: 0.4, camDwell: 0.12, bridgeT: 0.3, phiRate: 0.6 },
@@ -1291,9 +1834,9 @@ const PRESETS = {
    *  直巻の磁束 g(x)=x(1+sat)/(x+sat)（機関車と同じ locoI で電流を解く）。vR=全界磁・全並列で電流1になる速度（抵抗が約30km/hで抜けるように決めた）。
    *  dc: ser/par=直列・並列の段数, wf=弱め界磁の界磁率β（4段）, wfP3=P3で使う弱め界磁の段, db/dbTop/dbSaw=発電ブレーキ（段数・上端速度・段内の電流の鋸歯）
    *  blower:'103'（主抵抗器ブロワ。コア blowerDefs[3]）、mgLines（MG音 [Hz, 振幅]）、dcLines（磁気音の線 [fr の次数, 振幅, 位相]） */
-  jnr103: { name: '国鉄103系 (MT55 抵抗制御・発電ブレーキ)', maker: '国鉄', device: '抵抗制御', lv: 2, motor: 'DC', ctrl: '1C8M (CS20C)',
+  jnr103: { squeal: [5800, 3840, 5860, 7760, 5740, 3870], name: '国鉄103系 (MT55 抵抗制御・発電ブレーキ)', maker: '国鉄', device: '抵抗制御', lv: 2, motor: 'DC', ctrl: '1C8M (CS20C)',
     gear: [15, 91], wheel: 0.91, accel: 2.0, vmax: 100, decel: 3.5, fade: 12, blower: '103',
-    blowerT: { up0: 1.8, dn0: 9, up1: 1.0, dn1: 9, off1: 60 },
+    blowerT: { dn0: 9 },
     dc: { type: 'res', ser: 13, par: 11, wf: [0.7, 0.55, 0.45, 0.35], wfP3: 2, Ra: 0.06, sat: 4.0, I0: 0.55, Ihi: 1.1, Ibr: 0.9, vR: 32.6,
       db: 24, dbTop: 90, dbSaw: 0.06, camDwell: 0.12, bridgeT: 0.3 },
     // 磁気音の線（低音形＝前期MT55）: 録音の発車扇形 8/18/42fr（15fr・30fr は歯車でコアの歯車chが出す）、弱い 4/6/14fr
@@ -1350,10 +1893,11 @@ const PRESETS = {
    *  dc: ser/sp/par=各組合せの主抵抗段数, vern=バーニアの細分数, wf=F1〜F4 の界磁率β, Ra=電機子＋界磁抵抗, I0=S1段の起動電流, Ihi=段を進めた直後の電流(限流値),
    *      Ibr=組合せを渡る電流, db/dbTop=発電ブレーキの段数・上端速度[km/h], dbSaw=発電段内の電流の鋸歯, camDwell/vernDwell=主段/バーニア1段の最短時間[s], bridgeT=橋絡渡りの時間[s],
    *      res=[a,b] 走行抵抗 a+b·v² [km/h/s]（貨物列車牽引の重い列車を想定）
-   *  blower: '0' | '1000' | '103'（ブロアー音。コアの blowerDefs。'103' は103系の主抵抗器ブロワ）, blowerT: 起動・停止の時定数 [s] と 1000番台抵抗器用の停車後停止時間 */
+   *  blower: '0' | '1000' | '103'（ブロアー音。機関車は core/fan-core.js の FanSynth.defs。'103' は103系の主抵抗器ブロワ）, blowerT[s]: ramp0/ramp1=全速までの時間（電動機用/抵抗器用。0番台と103系は veh.js の固定値）, lag1=EH200 の群ごとの遅れ, lag2=1000番台の遅れて加わる列,
+   *      dn0/dn1=停止の長さ（機関車は r≈1/(1+t/(0.7·dn))、103系だけ指数の時定数）, off1=1000番台抵抗器用が停車後に止まるまで */
   ef64: { name: 'EF64形0番台 (国鉄 直流電気機関車)', maker: '国鉄', device: '抵抗制御', lv: 2, motor: 'DC', ctrl: 'MT52×6 (B-B-B)', slots: 39, frontM: 1,
     gear: [18, 69], wheel: 1.12, accel: 1.05, vmax: 100, decel: 2.0, fade: 20, blower: '0',
-    blowerT: { up0: 1.8, dn0: 9, up1: 1.0, dn1: 9, off1: 60, ramp0: 3.5, ramp1: 2.2 },
+    blowerT: { dn0: 9 },
     axles: [-6.8, -4.0, -1.4, 1.4, 4.0, 6.8],
     dc: { type: 'loco', ser: 13, sp: 9, par: 9, vern: 4, wf: [0.75, 0.6, 0.5, 0.4], Ra: 0.05, sat: 1.0, I0: 0.45, Ihi: 1.25, Ibr: 1.0, vR: 45,
       db: 14, dbTop: 85, dbSaw: 0.06, camDwell: 0.25, vernDwell: 0.08, bridgeT: 0.6, res: [0.02, 0.000012] },
@@ -1365,15 +1909,32 @@ const PRESETS = {
       'ノッチ: P1=S1段 P2=S全段 P3=SP全段 P4=P全界磁 P5=弱め界磁F4まで。B キーでブロアー入/切' },
   ef64_1000: { name: 'EF64形1000番台 (国鉄 直流電気機関車)', maker: '国鉄', device: '抵抗制御', lv: 2, motor: 'DC', ctrl: 'MT52B×6 (B-B-B)', slots: 39, frontM: 1,
     gear: [18, 69], wheel: 1.12, accel: 1.05, vmax: 100, decel: 2.0, fade: 20, blower: '1000',
-    blowerT: { up0: 1.8, dn0: 9, up1: 1.0, dn1: 9, off1: 60, ramp0: 3.5, ramp1: 2.2 },
+    blowerT: { dn0: 9, dn1: 9, off1: 60, ramp0: 3.5, ramp1: 6, lag2: 10 },
     axles: [-6.8, -4.0, -1.4, 1.4, 4.0, 6.8],
     dc: { type: 'loco', ser: 13, sp: 9, par: 9, vern: 4, wf: [0.75, 0.6, 0.5, 0.4], Ra: 0.05, sat: 1.0, I0: 0.45, Ihi: 1.25, Ibr: 1.0, vR: 45,
       db: 14, dbTop: 85, dbSaw: 0.06, camDwell: 0.25, vernDwell: 0.08, bridgeT: 0.6, res: [0.02, 0.000012] },
     modes: [[420, 6, 1], [700, 6, 0.7], [1100, 8, 0.5], [1900, 10, 0.3], [3000, 5, 0.15]],
     bconf: '低〜中(発電ブレーキであることは高 / 段数・失効速度は推定)', bnote: '発電ブレーキ中は抵抗器用ブロアーも全開。推定: 14段、20km/h以下は空気ブレーキ',
     conf: 'ブロアー構成は録音で確認 / 制御段・歯車比・スロット数は0番台と同じとした推定', src: '[W] ja.wikipedia 国鉄EF64形電気機関車 [C]YouTube 7gFtF-FxfMw(ブロアー)',
-    note: 'ブロアーは主電動機用 MH3084-FK144 と主抵抗器用 MH3085-FK145 各1台（交流MG給電で一定回転）。電動機用は運転開始から常時「ヒュー」(2872/3367Hz)、' +
+    note: 'ブロアーは主電動機用 MH3084-FK144 と主抵抗器用 MH3085-FK145 各1台（交流MG給電で一定回転）。電動機用は運転開始から常時「ヒュー」(2869/3367Hz。電動機スロットの線)、' +
       '抵抗器用はノッチ投入(力行開始)か発電ブレーキで起動し、以後回り続ける。推定: 抵抗器用は停車60秒後に停止。制御段・加減速は0番台と同じ推定値' },
+  /* EH200形（2026-12-31 追加）。YouTube の実車録音3本（i-0gcl7keBo 起動音〜発車 / Hbj9IHk1ND0 発車 / 4qog8mRAcZU 発車）をページ内で測定:
+   *   (1) 発車の約10秒前から 1000.5Hz の細い線（＋弱い 2004Hz）が立ち、速度が上がっても動かず、約21km/h で消える（2本の録音で一致）→ 非同期 fc=1000Hz。側帯がほとんど見えないので、零相の加振 cm を強く・側帯（magLv）を弱くした
+   *   (2) 速度に比例する線は 基本 B の 2・3・4・5・6・7・8倍（B 自体は床に埋もれる）。B=16·fr（吊り掛け駆動の小歯車16枚のかみ合い）と読むと、(1)の消える速度が約21km/h、そこまでの時間が録音と合う → gearH と gearHx
+   *   (3) 送風機は3群が約6秒かけて時間差で立ち上がる（core/fan-core.js の FanSynth.defs の4番） (4) 空気圧縮機は起動 約7秒・27.25Hz（core/cp-core.js の locoAc）
+   * 21km/h より上のパルスの切替は、送風機と転動音に埋もれて録音で読めなかったので推定 */
+  eh200: { name: 'EH200形 (東芝IGBT 直流電気機関車)', maker: '東芝', device: 'IGBT', lv: 3, ctrl: '1C1M×8 (Bo-Bo)+(Bo-Bo)', units: 4, loco: 1, frontM: 1,
+    gear: [16, 82], wheel: 1.12, accel: 1.3, vmax: 95, decel: 2.0, fade: 8, elecBrake: '発電', exc: 3,
+    gearLv: 0.85, gearH: [1.1, 1.2], gearHx: [0.8, 0.55, 0.35, 0.22, 0.16], slotLv: 0.015, cm: 1.6, magLv: 0.45, hum: 0.6, cabEq: 0,
+    blower: 'eh200', blowerT: { ramp0: 5, lag1: 1.6, dn0: 7 },
+    axles: [-4.45, -1.95, 1.95, 4.45, 8.05, 10.55, 14.45, 16.95],
+    segs: [{ f: 0, m: 'a', fc: 1000 }, { f: 18, m: 's', n: 15 }, { f: 27, m: 's', n: 9 }, { f: 38, m: 's', n: 3 }, { f: 47, m: '1p' }],
+    bsegs: [{ f: 0, m: 'a', fc: 1000 }, { f: 18, m: 's', n: 15 }, { f: 27, m: 's', n: 9 }, { f: 40, m: 's', n: 3 }, { f: 52, m: '1p' }],
+    modes: [[420, 6, 0.8], [700, 6, 0.7], [1000, 5, 0.8], [1900, 8, 0.45], [3000, 5, 0.15]],
+    bconf: '低(発電ブレーキであることは高 / パターン・失効速度は推定)', bnote: '単機では発電ブレーキ併用の電気指令式、貨物列車を引くときは自動空気ブレーキ。ここでは貨物列車として自動空気で鳴らす。発電ブレーキは8km/hで失効と推定',
+    conf: '仕様・送風機・空気圧縮機・1000Hz の非同期は高〜中(録音で測定) / 18Hz より上のパルス切替・電動機の極数(4極)・加速度は推定', src: '[W] ja.wikipedia JR貨物EH200形電気機関車 [C]YouTube i-0gcl7keBo, Hbj9IHk1ND0, 4qog8mRAcZU, OHUMwLbwUVE',
+    note: 'FMT4 565kW×8・3レベルIGBT(FMPU15)の1台ずつの制御・吊り掛け駆動・歯車比16:82・動輪径1120mm・定格58.4km/h・2車体8軸・最高運転速度95km/h。' +
+      '送風機3群は停車中も回る（B キーで入/切）。力行を入れると動き出す3秒前から1000Hzの細い「ピー」が鳴り（実車は約10秒前から。待ち時間を短くした）、約21km/hで消え、あとは歯車の「ウォーン」と送風機が主役。加速は貨物列車を引いた状態の推定' },
 };
 
 const NOTCH_P = [0, 0.2, 0.4, 0.6, 0.8, 1.0];   // P1〜P5 のトルク比
@@ -1396,9 +1957,21 @@ const VEH = {
       dc: p.motor === 'DC' ? 1 : 0, slots: p.slots || 44, slotSb: p.slotSb !== undefined ? p.slotSb : 0.5, slotK: p.slotK || 0, fchHz: (p.dc && p.dc.fch) || 85,
       dcKind: p.dc && p.dc.type === 'loco' ? 1 : p.dc && p.dc.type === 'ae' ? 2 : p.dc && p.dc.type === 'res' ? 3 : p.dc && p.dc.type === 'ch' ? 4 : 0, dcLines: p.dcLines || null, mgLines: p.mgLines || null,
       ...(p.dc && p.dc.type === 'ch' ? { chN: p.dc.chN || 2, chMix: p.dc.chMix !== undefined ? p.dc.chMix : 0.3, chLv: p.dc.chLv !== undefined ? p.dc.chLv : 1, chTilt: p.dc.chTilt !== undefined ? p.dc.chTilt : -0.3, chMot: p.dc.chMot !== undefined ? p.dc.chMot : 0.15, jet: p.jet !== undefined ? p.jet : 1 } : {}),
-      blw: p.blower === '0' ? 1 : p.blower === '1000' ? 2 : p.blower === '103' ? 3 : 0, axles: p.axles || VEH.DEF_AXLES,
-      squeal: (p.squeal || [3270, 4830, 4980, 5580, 6150, 6300, 6680]).map(f => f * sc), rndHold: p.rndHold || 0.008, rndTau: p.rndTau || 0.003,
+      blw: p.blower === '0' ? 1 : p.blower === '1000' ? 2 : p.blower === '103' ? 3 : p.blower === 'eh200' ? 4 : 0, ghx: p.gearHx || null, axles: p.axles || VEH.DEF_AXLES,
+      squeal: p.squeal || [4920, 4250, 6600, 4860, 4120, 7700, 4980, 4330].map(f => f * sc), rndHold: p.rndHold || 0.008, rndTau: p.rndTau || 0.003,
+      motL: VEH.motSpec(p), swLn: (p.pmTone && p.pmTone.ln) || null,
       cpKind: (p.air && p.air.cp) || 'acRecip', brk: p.air || {} });
+  },
+  /* 電動機のスロット・極の線（preset.motLn = { v: [速度km/h…], L: [[次数(回転数の何倍か), [客室で歯車の1次の線を0dBとした強さdB…], 回生のとき足すdB（速度ごとの表でもよい）]…] }）→ コアの振幅。
+   *   表は客室録音の測定値そのまま。歯車音（機械ch: LPF1800・利得0.55、4台、音量0.5）と磁気音（磁気ch: LPF2600・260Hz に+4dBの山・利得0.35＋cabMag、左右2台ずつ）の道の違い（客室の EQ の応答）をここで補正する（app/settings.js の POS.cabin と audio.js の applyPos を変えたらここも合わせる） */
+  motSpec(p) {
+    const M = p.motLn; if (!M) return null; const num = a => Array.isArray(a) && a.length === M.v.length && a.every(Number.isFinite);
+    if (!Array.isArray(M.v) || M.v.length < 2 || !num(M.v) || !M.v.every((x, i) => x > (i ? M.v[i - 1] : 0)) || !Array.isArray(M.L) || !M.L.every(q => q[0] > 0 && num(q[1]) && (q[2] === undefined || Number.isFinite(q[2]) || num(q[2])))) throw new Error('motLn の表がおかしい（速度 v は 0 より大きい昇順、強さの表は v と同じ個数）');   // JSON 読込で NaN を音に流さない
+    const lp = (f, c) => { const x = f / c; return 1 / Math.hypot(1 - x * x, x / 1.084); },   // Web Audio の lowpass（Q=0.7 は dB 単位 → 1.084 倍）
+      pk = f => { const x = f / 260, y = 1 - x * x; return Math.hypot(y, x * 1.2589) / Math.hypot(y, x / 1.2589); }, Km = 0.35 * Math.pow(10, (p.cabMag || 0) / 20);
+    return { v: [0].concat(M.v), L: M.L.map(([n, dB, rg]) => ({ n, rg: [0].concat(M.v).map((_, i) => Math.pow(10, (Array.isArray(rg) ? rg[Math.max(0, i - 1)] : rg || 0) / 20)), a: [0].concat(M.v.map((v, i) => {
+      const fr = VEH.motorRps(p, v), gr = 0.25 * v / (v + 15) * 0.5 * (p.gearLv || 1) * Math.SQRT2 * 0.55 * lp(p.gear[0] * fr, 1800);
+      return Math.pow(10, dB[i] / 20) * gr / (Km * lp(n * fr, 2600) * pk(n * fr)); })) })) };
   },
   coreLev(p) { return { slot: p.slotLv !== undefined ? p.slotLv : 0.04 }; },
   /* kr（電磁力の空間2p次項の重み。コアの既定 0.01 と同じ値を毎回送る＝形式を切り替えても前の形式の値が残らない）。pm6=PMSM の 6f1（コアの同名項目）、magK=preset.magLv（PWM 由来の磁気音の倍率、既定1）、krA=preset.krAsync（非同期だけの kr、0=kr のまま） */
@@ -1449,44 +2022,31 @@ const VEH = {
     for (let k = 1; k < t.length; k++) if (t[k][1] >= V1) { const [a0, v0] = t[k - 1], [a1, v1] = t[k]; return a0 + (a1 - a0) * (V1 - v0) / (v1 - v0); }
     return 1;
   },
-  /* 緩め「プシュー」の包絡（実車の緩解音53件の中央値: YouTube「ブレーキ緩解音 全100形式」をページ内で測定）:
-   *  弁が開き始める弱い前触れ(−9dB, 約0.45s) → 0.1s で最大 → 0.3s で −3dB・1s で −9dB → −10dB 前後の尾が数秒続く。
-   *  BC圧の減り始め(緩め開始)ごとに1つの事象を起こし、強さは抜ける圧力(初速 dbc×τ)に比例。複数の緩め(階段緩め)は重ねる */
-  relEnv(st, dt, dbc) {
-    const ev = st.relEv || (st.relEv = []);
-    if (dbc < -0.02 && !st.relOn) { st.relOn = 1; ev.push({ t: 0, a: Math.min(1.6, -dbc * 0.75) }); }
-    else if (dbc > -0.004) st.relOn = 0;
-    let y = 0;
-    for (const e of ev) {
-      e.t += dt; const t = e.t, u = t - 0.55;
-      const g = t < 0.45 ? 0.35 * Math.min(1, t / 0.12) : u < 0 ? 0.35 + 0.65 * (t - 0.45) / 0.1 : 0.7 * Math.exp(-u / 0.42) + 0.3 * Math.exp(-u / 5);
-      y += e.a * 1.3 * g;
-    }
-    st.relEv = ev.filter(e => e.t < 14);
-    return y;
-  },
-  /* 空気圧縮機の動作（形式ごと）。音は RailCore.cpDefs() が出す。BVE/openBVE の [Compressor] Attack/Loop/Release と同じく 起動→運転→停止 の3相に分け、停止後の排気を加える。
-   *  up=起動の回転上昇の時定数[s]（直流電動機の抵抗起動は遅い） dn=停止の惰性の時定数[s]（レシプロは圧縮の負荷ですぐ止まる、スクリュー・スクロールは長く回る） ld=起動から負荷（圧縮）が掛かるまで[s]（スクリューは無負荷起動）
+  /* 自動運転デモのブレーキ扱い: 速度が落ちるにつれて段階的に緩め、軽い込めで止める（電車の「階段緩め」。1段ごとに中継弁が「プシュッ」と抜く）。停車後は転動防止に込め直す（t=停車してからの秒数）*/
+  demoNotch(kmh, t) { return kmh > 25 ? -5 : kmh > 10 ? -4 : kmh > 3 ? -3 : kmh > 0 ? -2 : t < 0.8 ? -2 : -4; },
+  /* 空気圧縮機の動作（形式ごと）。音は core/cp-core.js の CpSynth が出す。BVE/openBVE の [Compressor] Attack/Loop/Release と同じく 起動→運転→停止 の3相に分け、停止後の排気を加える。
+   *  up=起動の回転上昇の時定数[s]（直流電動機の抵抗起動は遅い） dn=停止の惰性の時定数[s]（録音ではどの方式も 0.3 秒ほどで音が消える） ld=起動から負荷（圧縮）が掛かるまで[s]（スクリューは無負荷起動）
    *  rate=元空気だめの回復[1/s]（780→880kPa を約30〜40秒） purge=[強さ, 時定数s] 停止時の排気（アンローダ/ドレン「プシュッ」、除湿装置の再生排気「シューー」）。数値は推定 */
   CPK: {
-    dcRecip: { up: 1.1, dn: 0.35, ld: 0.25, rate: 0.0033, purge: [0.5, 0.22] },   // 旧型レシプロ・直流1500V電動機（MH80-C1000 / MH113-C2000M / HS-20G / HB-2000）
-    acRecip: { up: 0.45, dn: 0.3, ld: 0.15, rate: 0.0036, purge: [0.6, 0.3] },   // レシプロ・三相誘導電動機（MH3075-C2000M 205/211系、313系）
-    oilFree: { up: 0.35, dn: 0.3, ld: 0.1, rate: 0.0038, purge: [0.9, 1.5] },   // オイルフリーレシプロ＋除湿装置（クノール VV180-T、MH3130-C1600F）
-    screw: { up: 0.35, dn: 2.2, ld: 1.4, rate: 0.0042, purge: [1.0, 2.0] },   // スクリュー（MH3124-C1600SN、クノール SL-22 / WMH3098）。無負荷起動→負荷、停止後に油分離器・除湿装置の排気
-    scroll: { up: 0.3, dn: 1.0, ld: 0.1, rate: 0.0036, purge: [0.7, 1.2] },   // スクロール・オイルフリー（MH3139-C1000EF、MBU1600Y）
-    loco: { up: 1.4, dn: 0.5, ld: 0.3, rate: 0.003, purge: [0.6, 0.3] },   // 機関車の大形レシプロ（MH92B-C3000 / MH3064A-C3000）
+    dcRecip: { up: 0.8, dn: 0.3, ld: 0.25, rate: 0.0033, purge: [0.5, 0.22] },   // 旧型レシプロ・直流1500V電動機（MH80-C1000 / MH113-C2000M / HS-20G / HB-2000）。起動の遅さは推定
+    acRecip: { up: 0.25, dn: 0.22, ld: 0.15, rate: 0.0036, purge: [0.35, 0.25], purge1: 1, purge2: 3 },   // レシプロ・三相誘導電動機（MH3075-C2000M 205/211系、313系）。205系の録音: 起動はほぼ瞬時、停止の約1秒後と4秒ほど後に2回の短い排気
+    oilFree: { up: 0.25, dn: 0.25, ld: 0.1, rate: 0.0038, purge: [0.5, 1.2] },   // オイルフリーレシプロ＋除湿装置（クノール VV180-T、MH3130-C1600F）
+    screw: { up: 0.35, dn: 0.3, ld: 0.9, rate: 0.0042, purge: [0.9, 2.0] },   // スクリュー（MH3124-C1600SN、クノール SL-22 / WMH3098、RWS20）。RWS20 の録音: 停止で 360Hz の線は一気に消える（旧版の惰性 2.2秒は長すぎた）
+    scroll: { up: 0.3, dn: 0.3, ld: 0.1, rate: 0.0036, purge: [1.0, 2.6] },   // スクロール・オイルフリー（MH3139-C1000EF、MBU1600Y）。MBU1600 の録音: 停止直後の除湿装置の排気は運転音より大きく（+6dB）、数秒かけて弱まる
+    loco: { up: 0.6, dn: 0.3, ld: 0.3, rate: 0.003, purge: [0.6, 0.3] },   // 機関車の大形レシプロ（MH92B-C3000 / MH3064A-C3000）。MH3064A の録音: 約1.5〜2秒で全音量、停止は1秒以内
+    locoAc: { up: 2.2, dn: 0.35, ld: 2, rate: 0.0045, purge: [0.8, 1.2] },   // EH200形（三相・可変電圧で起動）。録音 i-0gcl7keBo: 約7秒かけて音が太くなる
   },
   /* 空気系（全形式共通）: BC圧の一次遅れ、込め/緩め/非常の排気、元空気だめと空気圧縮機。
-   *  音の区分は BVE/openBVE に合わせる: [Brake] BcRelease〜（緩め＝relEnv）/ Emergency（非常＝hE）/ BpDecomp（自動空気・電磁直通のブレーキ弁排気＝hB）、[Compressor] Attack/Loop/Release（cpRun・cpL・hP）
+   *  音の区分は BVE/openBVE に合わせる: [Brake] BcRelease〜（緩め＝bcT の減少。音の形は core/brake-core.js の中継弁モデル）/ Emergency（非常＝hE）/ BpDecomp（自動空気・電磁直通のブレーキ弁排気＝hB）、[Compressor] Attack/Loop/Release（cpRun・cpL・hP）
    *  brake: 'ecb'=電気指令式（運転台に空気の音なし。込めは各車の中継弁の給気だけ）/ 'seld'=電磁直通（ブレーキ弁が運転台で「シュッ」）/ 'auto'=自動空気（込めでBPを抜く「シューー」がブレーキ量に比例して長い）
    *  tA/tE/tR = BC圧の込め/非常込め/緩めの時定数[s] */
   air(st, p, dt, n, bcT, tA, tE, tR) {
     const A = p.air || {}, bk = A.brake || 'ecb', C = VEH.CPK[A.cp] || VEH.CPK.acRecip;
     const ka = bk === 'auto' ? 2.5 : 1;   // 自動空気: 制御弁が BP の減圧を受けてから込めるので BC の立ち上がり・緩めが遅い（推定 約2.5倍）
     const bc0 = st.bc, tau = bcT > st.bc ? (n <= -8 ? tE : tA * ka) : tR * ka;
-    st.bc += (bcT - st.bc) * Math.min(1, dt / tau);
+    st.bc += (bcT - st.bc) * Math.min(1, dt / tau); st.bcT = bcT;   // bcT=中継弁への指令圧。音（core/brake-core.js）は指令圧から各車の弁の動きを自分で計算する
     const dbc = (st.bc - bc0) / Math.max(1e-3, dt);
-    st.hA = Math.max(0, dbc * ka); st.hR = VEH.relEnv(st, dt, dbc * ka);   // 変化率は ka 倍で補正（遅くしたぶん音が小さくならないように）
+    st.hR = Math.max(0, -dbc);   // 緩めで BC から捨てる空気（元空気だめの消費の計算用。音はコアが作る）
     // 運転台のブレーキ弁の空気音 hB。自動空気: 込めでブレーキ管を減圧する排気（openBVE の BpDecomp）。空気ブレーキの指令（bcT）が増えた量に比例して長い
     //   （発電ブレーキだけが効いている間は鳴らず、失効して空気に切り替わるときに鳴る）。
     //   電磁直通: 込めは直通管への短い給気「シュッ」、緩めはブレーキ弁からの排気「プシュッ」（運転台で目立つのは緩め）
@@ -1510,19 +2070,20 @@ const VEH = {
     } else st.hE = 0;
     st.airN = n;
     // 元空気だめ: 緩め・非常で消費 → 圧が下がると空気圧縮機が起動（0.88×880≒774kPa）、満圧（880kPa）で停止
-    st.mr -= st.hR * dt * 0.05 + st.hE * dt * 0.01 + 0.0004 * dt;
+    st.mr -= st.hR * dt * 0.13 + st.hE * dt * 0.01 + 0.0004 * dt;
     if (st.mr < 0.88 && !st.cpOn) { st.cpOn = 1; st.cpT = 0; }
-    if (st.cpOn) { st.cpT += dt; st.mr += C.rate * dt; if (st.mr >= 1) { st.mr = 1; st.cpOn = 0; st.pgT = 0; } }
+    if (st.cpOn) { st.cpT += dt; st.mr += C.rate * dt; if (st.mr >= 1) { st.mr = 1; st.cpOn = 0; st.pgT = -(C.purge1 || 0); } }
     // 回転比: 起動は一次遅れで上昇、停止は惰性（負荷が抜けると長く回る）。負荷は起動 ld 秒後から
     const r = st.cpRun || 0;
     st.cpRun = st.cpOn ? r + (1 - r) * Math.min(1, dt / C.up) : r < 0.04 ? 0 : r * Math.exp(-dt / C.dn);
     const lT = st.cpOn && st.cpT > C.ld ? 1 : 0; st.cpL = (st.cpL || 0) + (lT - (st.cpL || 0)) * Math.min(1, dt / 0.15);
-    if (st.pgT !== undefined) { st.pgT += dt; const t = st.pgT; st.hP = C.purge[0] * (t < 0.04 ? t / 0.04 : Math.exp(-(t - 0.04) / C.purge[1])); if (t > 0.04 + 7 * C.purge[1]) { st.pgT = undefined; st.hP = 0; } }
+    if (st.pgT !== undefined) { st.pgT += dt; const t = st.pgT; st.hP = t < 0 ? 0 : C.purge[0] * (t < 0.04 ? t / 0.04 : Math.exp(-(t - 0.04) / C.purge[1])); const t2 = t - (C.purge2 || 0); if (C.purge2 && t2 > 0) st.hP += 0.8 * C.purge[0] * (t2 < 0.04 ? t2 / 0.04 : Math.exp(-(t2 - 0.04) / C.purge[1])); if (t > 0.04 + (C.purge2 || 0) + 7 * C.purge[1]) { st.pgT = undefined; st.hP = 0; } }
     else st.hP = 0;
   },
-  newState() { return { kmh: 0, notch: 0, torq: 0, acc: 0, x: 0, gate: 0, airB: 0, segI: 0, fc: 0, bc: 0, mr: 1, cpOn: 0, cpRun: 0, cpL: 0, cpT: 0, hA: 0, hR: 0, hB: 0, hE: 0, hP: 0 }; },
+  newState() { return { kmh: 0, notch: 0, torq: 0, acc: 0, x: 0, gate: 0, airB: 0, segI: 0, fc: 0, bc: 0, bcT: 0, mr: 1, cpOn: 0, cpRun: 0, cpL: 0, cpT: 0, hR: 0, hB: 0, hE: 0, hP: 0 }; },
   /* 1ステップ進め、DSPへ送るパラメータを返す */
   step(st, p, dt) {
+    if (st.pmP !== p) { st.pmP = p; st.pmT = undefined; st.pmMv = st.pmTl = st.pmA = st.pmIdle = 0; st.pmF = 0; }   // 前の形式の励磁音の状態を持ち越さない（直流機に替えたときも消すので、下の分岐より前）
     if (p.motor === 'DC') return p.dc.type === 'loco' ? VEH.stepLoco(st, p, dt) : p.dc.type === 'ae' ? VEH.stepAE(st, p, dt) : p.dc.type === 'res' ? VEH.stepRes(st, p, dt) : p.dc.type === 'ch' ? VEH.stepCH(st, p, dt) : VEH.stepDC(st, p, dt);
     const n = st.notch, kmh = st.kmh, fB = VEH.fBase(p), vB = VEH.kmhAt(p, fB) * 1.3;   // 定トルク域は全電圧到達後もすべり増で少し延びる（PMSM はすべり0だが、16000系の録音で約60km/hまで一定だったのでそのまま使う経験値）
     // --- トルク指令
@@ -1540,7 +2101,15 @@ const VEH = {
     //   走行中の再力行では鳴らさない。ノッチを戻すと取り消し
     //   swf は振幅が0になっても直前の値のまま送る（取り消し・鳴り終わりで周波数が跳ぶと、コアの補間で減衰中に上向きのチャープが出る）。次の発車の前に開始の 1050Hz へ戻す
     let swa = 0, swf = st.pmF || 1050;
-    if (p.pmStart) {
+    if (p.pmTone) {   // 18000系: 一定の高さの励磁音。発車前 pmStart 秒と動き出してすぐ、止まる直前（v km/h 以下の電気ブレーキ中）、止まったあと tail 秒（電気ブレーキで止まったときだけ。非常ブレーキは空気だけなので鳴らさない）
+      const T = p.pmTone;
+      if (n <= 0) st.pmT = -1; else if (st.pmT === undefined || st.pmT < 0) st.pmT = kmh <= 0.05 ? 0 : 99; else st.pmT += dt;
+      if (n > 0 && st.pmT < p.pmStart) tgt = 0;
+      if (kmh > 0.5) { st.pmMv = tgt < 0 ? 1 : 0; st.pmTl = 0; } else if (kmh === 0 && st.pmMv) { st.pmMv = 0; st.pmTl = T.tail; }
+      if (st.pmTl > 0) st.pmTl -= dt;
+      const on = (n > 0 && st.pmT < 90 && kmh < 3) || st.pmTl > 0 || (st.pmMv === 1 && n < 0 && n > -8 && kmh > 0 && (kmh < T.v || kmh <= 0.5));
+      st.pmA = (st.pmA || 0) + ((on ? 1 : 0) - (st.pmA || 0)) * (1 - Math.exp(-dt / 0.12)); swa = st.pmA < 1e-3 ? 0 : st.pmA * p.pmLv;
+    } else if (p.pmStart) {
       if (n <= 0) st.pmT = -1;
       else if (st.pmT === undefined || st.pmT < 0) st.pmT = kmh <= 0.05 ? 0 : 99;
       else st.pmT += dt;
@@ -1552,6 +2121,8 @@ const VEH = {
       if (n > 0 || kmh > 0.05) st.pmIdle = 0;
       st.pmF = swf;
     }
+    // 発車前の励磁（p.exc [s]、EH200）: 停車中から力行を入れると、exc 秒はトルク0でインバータだけが動く（キャリアの線だけが鳴る）
+    let ex = 0; if (p.exc) { if (n <= 0) st.excT = 0; else { if (kmh > 0.05) st.excT = 99; st.excT = (st.excT || 0) + dt; if (st.excT < p.exc) { tgt = 0; ex = 1; } } }
     const up = tgt > st.torq ? 1.0 : 2.5;                                   // ジャーク制限 [1/s]
     st.torq += Math.max(-up * dt, Math.min(up * dt, tgt - st.torq));
     if (Math.abs(st.torq) < 1e-4 && tgt === 0) st.torq = 0;
@@ -1563,8 +2134,8 @@ const VEH = {
     // --- 空気ブレーキ: 電気ブレーキ優先。不足分(回生失効・停車中・非常)を空気で補う。BC圧は一次遅れで追従
     st.airB = n < 0 ? Math.max(0, 1 - Math.max(0, -tgt) / Math.max(1e-3, Math.min(1, beta))) : 0;
     let bcT = n <= -8 ? 1.25 : n < 0 ? beta * (0.08 + 0.92 * st.airB) : 0;   // 電気ブレーキ中もT車にわずかに込める
-    VEH.air(st, p, dt, n, bcT, 0.45, 0.22, 0.75);   // BC圧・込め/緩め/非常の排気・元空気だめと空気圧縮機
-    const res = kmh > 0 ? 0.03 + 0.000025 * kmh * kmh : 0;
+    if (p.loco) VEH.air(st, p, dt, n, bcT, 0.6, 0.3, 0.9); else VEH.air(st, p, dt, n, bcT, 0.45, 0.22, 0.75);   // BC圧・込め/緩め/非常の排気・元空気だめと空気圧縮機
+    const res = kmh > 0 ? (p.loco ? 0.02 + 0.000012 * kmh * kmh : 0.03 + 0.000025 * kmh * kmh) : 0;
     a -= res + dB;
     if (kmh <= 0 && a < 0) a = 0;
     st.acc += (a - st.acc) * Math.min(1, dt * 4);
@@ -1584,19 +2155,20 @@ const VEH = {
     st.prevN = n;
     // --- インバータ
     const regen = tq < 0, segs = regen && st.bsegs && st.bsegsOf === p ? st.bsegs : st.psegs, fBs = VEH.fBase(p, segs);
-    const gateT = at > 0.003 ? 1 : 0;
+    const gateT = at > 0.003 || ex ? 1 : 0;
     st.gate = gateT;   // ゲートはON/OFFの一段。なめらかさはコアの15ms補間だけ（ノッチオフの減衰はトルクのジャーク制限が担い、最後は「プツッ」と切れる）
-    const pm = p.motor === 'PMSM';
+    const pm = p.motor === 'PMSM', B = VEH.blowerStep(st, p, dt, tq < -0.003);
     const fs = pm ? 0 : 2.5 * at * Math.max(1, fr / fBs);                    // すべり周波数（同期電動機は0）
     let f1 = tq >= 0 ? fr + fs : Math.max(0.3, fr - fs);
-    if (at < 0.003) f1 = fr;
+    if (at < 0.003) f1 = ex ? 0.5 : fr;
     st.lastF1 = f1;
     const i = VEH.segIndex(segs, f1), s = segs[i];
     // 変調率: 目標基本波電圧 V1 = V/f＋IR補償（回生は架線電圧上昇で下がる）→ 過変調の逆特性で a に変換
     //   1Pに移らない(w3終端)パターンは広域3Pのパルスが残る程度の過変調で頭打ち（a≈2.8）
     const vTop = VEH.w3End(segs) || (p.fB && !segs.some(x => x.m === '1p')) ? 0.97 * 4 / Math.PI : 4 / Math.PI;
     const Vt = ff => Math.min(vTop, 4 / Math.PI * Math.min(1, ff / fBs) * (regen ? 0.91 : 1) + 0.04 * at);
-    const am = s.m === '1p' ? 4 / Math.PI : VEH.overmodA(Vt(f1));
+    if (p.exc) st.excK = ex ? 1 : Math.max(0, (st.excK || 0) - dt / 1.2);   // 発車前の励磁の強め分。動き出した後 1.2 秒かけて戻す（すぐ戻すと線が途切れる）
+    const am0 = s.m === '1p' ? 4 / Math.PI : VEH.overmodA(Vt(f1)), am = p.exc && n > 0 ? Math.max(0.07, ex ? 0 : am0) : am0;   // 励磁中と動き出しは、キャリアの線が録音のように続く a を下限にする
     const Imag = pm ? 0.05 + 0.4 * Math.max(0, 1 - fBs / Math.max(1, f1)) : 0.35 * Math.min(1, fBs / Math.max(1, f1));
     const I = Math.sqrt(Imag * Imag + 0.9 * 0.9 * at * at);
     // fcBy:'mod' … 区間終端(次の切替点)での変調率に対する比で fc を決める
@@ -1610,11 +2182,11 @@ const VEH = {
     const mode = held || s.m === 'a' ? 0 : s.m === '1p' ? 2 : 1;
     return {
       t: { f1, a: am, fc: fc || 1000, I, gate: st.gate, flx: Math.min(1, fBs / Math.max(1, f1)), rps: VEH.motorRps(p, st.kmh), vms: st.kmh / 3.6, torq: tq, regen: regen ? 1 : 0, swa, swf,
-        bc: st.bc, hA: st.hA, hR: st.hR, hB: st.hB, hE: st.hE, cp: st.cpRun, cpP: st.cpOn, cpL: st.cpL, hP: st.hP, wrps: st.kmh / 3.6 / (Math.PI * p.wheel) }, ev,
+        bc: st.bc, bcT: st.bcT, hB: st.hB, hE: st.hE, cp: st.cpRun, cpP: st.cpOn, cpL: st.cpL, hP: st.hP, wrps: st.kmh / 3.6 / (Math.PI * p.wheel), bw0: B ? B.r0 : 0, bw1: B ? B.r1 : 0, bw2: B ? B.r2 || 0 : 0, bwq0: 1 }, ev: ev || (B && B.click ? { type: 'cam', amp: B.click } : null),
       mode, N: s.m === 'w3' ? 3 : (s.n || 3),
-      lv3: (s.lv || p.lv) === 3 ? 1 : 0, cm: p.device === 'GTO' ? 0.3 : 0, rnd: s.rnd && fc && !(held && s.m === 's') ? s.rnd / 2 / fc : 0, dead: p.dead || 0, fcJump: jump,
+      lv3: (s.lv || p.lv) === 3 ? 1 : 0, cm: p.cm !== undefined ? (s.m === 'a' ? p.cm * (1 + 0.6 * (st.excK || 0)) : 0) : p.device === 'GTO' ? 0.3 : 0, rnd: s.rnd && fc && !(held && s.m === 's') ? s.rnd / 2 / fc : 0, dead: p.dead || 0, fcJump: jump,
       pol: !held && (s.m === 'a' || s.m === 's') ? (s.pol || 0) : 0,   // rnd は振れ幅の全幅[Hz]（KATO E233 の 2fc 帯幅±150Hzから逆算）
-      info: { f1, fc, seg: i, segs, mode: s.m, n: s.n, am, fr, regen, I, held },
+      info: { f1, fc, seg: i, segs, mode: s.m, n: s.n, am, fr, regen, I, held, blw: B ? { kind: p.blower, r0: B.r0, r1: B.r1, r2: B.r2 || 0, on0: B.on0, on1: B.on1 } : null },
     };
   },
   /* ===== 直流電動機（抵抗制御＋界磁チョッパ）=====
@@ -1725,7 +2297,7 @@ const VEH = {
     const fM = VEH.rotorHz(p, st.kmh);
     return {
       t: { f1: 0, a: 0, fc: 1000, I: 0, gate: 0, rps: VEH.motorRps(p, st.kmh), vms: st.kmh / 3.6, torq: st.torq, regen: regen ? 1 : 0,
-        bc: st.bc, hA: st.hA, hR: st.hR, hB: st.hB, hE: st.hE, cp: st.cpRun, cpP: st.cpOn, cpL: st.cpL, hP: st.hP, wrps: st.kmh / 3.6 / (Math.PI * p.wheel), dcI: Math.abs(Ia), fch }, ev,
+        bc: st.bc, bcT: st.bcT, hB: st.hB, hE: st.hE, cp: st.cpRun, cpP: st.cpOn, cpL: st.cpL, hP: st.hP, wrps: st.kmh / 3.6 / (Math.PI * p.wheel), dcI: Math.abs(Ia), fch }, ev,
       mode: 0, N: 3, lv3: 0, cm: 0, rnd: 0, dead: 0, fcJump: false, pol: 0, dc: 1,
       info: { f1: fM, fc: 0, seg, segs, mode: s.m, n: s.n, am: 0, fr: fM, regen, I: Ia, held: 0,
         dc: { ph: regen ? 'rg' : S.ph, k: regen ? s.n : S.k, phi: S.phi, Ia, fch, air: n < 0 && !regen && st.kmh > 0 } },
@@ -1820,7 +2392,7 @@ const VEH = {
     const fM = VEH.rotorHz(p, st.kmh);
     return {
       t: { f1: 0, a: 0, fc: 1000, I: 0, gate: 0, rps: VEH.motorRps(p, st.kmh), vms: st.kmh / 3.6, torq: st.torq, regen: regen ? 1 : 0,
-        bc: st.bc, hA: st.hA, hR: st.hR, hB: st.hB, hE: st.hE, cp: st.cpRun, cpP: st.cpOn, cpL: st.cpL, hP: st.hP, wrps: st.kmh / 3.6 / (Math.PI * p.wheel), dcI: Math.abs(Ia), fch, dcF: flux }, ev,
+        bc: st.bc, bcT: st.bcT, hB: st.hB, hE: st.hE, cp: st.cpRun, cpP: st.cpOn, cpL: st.cpL, hP: st.hP, wrps: st.kmh / 3.6 / (Math.PI * p.wheel), dcI: Math.abs(Ia), fch, dcF: flux }, ev,
       mode: 0, N: 3, lv3: 0, cm: 0, rnd: 0, dead: 0, fcJump: false, pol: 0, dc: 1,
       info: { f1: fM, fc: 0, seg, segs, mode: s.m, n: s.n, am: 0, fr: fM, regen, I: Ia, held: 0,
         dc: { ae: 1, ph: regen ? 'rg' + S.rg : S.ph, k: S.k, phi: VEH.aeBeta(q, flux), flux, Ia, fch, air: n < 0 && !regen && st.kmh > 0 } },
@@ -1862,7 +2434,7 @@ const VEH = {
   blowerStep(st, p, dt, db) {
     if (!p.blower) return null;
     let B = st.blw; if (!B || B.p !== p) B = st.blw = { p, r0: 0, r1: 0, on0: 0, on1: 0, idle: 0, a0: 0, b0: 0, ton0: 99, click: 0 };
-    const T = p.blowerT, sw = st.blwSw === undefined ? 1 : st.blwSw;
+    const T = Object.assign({ dn0: 9, dn1: 9, off1: 60, ramp0: 3.5, ramp1: 6, lag1: 1.6, lag2: 10 }, p.blowerT), sw = st.blwSw === undefined ? 1 : st.blwSw;
     B.on0 = sw || db ? 1 : 0;
     if (p.blower === '1000') {
       if (st.notch > 0 || db) { B.on1 = 1; B.idle = 0; }
@@ -1874,19 +2446,26 @@ const VEH = {
     //  0番台 MH110A（直流電動機を架線1500Vに直列でつなぐ）: クリック音なし。0.6秒で約70%まで一気に上がり、残りは約5秒かけて全速へ
     //    → 速い成分(65%, τ0.35s)＋遅い成分(35%, τ2.5s)。起動中は広帯域の風音が約+4dB膨らむ（約1.2sで最大、4sで収まる）[NgNAJySPLrM, wdt_fUuYAHI]
     //  1000番台（交流誘導電動機）: 投入時に接触器の「ガチャ」（約50ms、2〜5kHzで+11dB）→ ほぼ一定の加速で約3.5秒で全速 [cksm34kCoW4]
-    //  停止はどちらも τ dn（惰性で約9s）
-    const ramp = (r, on, tUp, dn) => on > 0 ? Math.min(1, r + dt / tUp * Math.min(1, (1 - r) / 0.12 + 0.05)) : r * Math.exp(-dt / dn);
+    //  停止: 羽根の空気抵抗（回転の2乗）で下がる r ≈ 1/(1+t/τq) と軸受の摩擦（一定）。EF64-0 の録音 [wdt_fUuYAHI] は 4秒で0.61・20秒で0.25 → τq=6.3秒=0.7·dn0。
+    //    はじめは速く、低くなってからが長い（2026-12-31。旧版は指数 τ9秒で、低い所の「ウゥー…」が短かった）
+    const stop = (r, dn) => Math.max(0, r - dt * (r > 0 ? r * r / (0.7 * dn) + 0.002 : 0));
+    const ramp = (r, on, tUp, dn) => on > 0 ? Math.min(1, r + dt / tUp * Math.min(1, (1 - r) / 0.12 + 0.05)) : stop(r, dn);
     B.click = 0;
-    if (p.blower === '1000') {
-      // 接触器の投入は「停止中(ほぼ0)から入れた」その1回だけ鳴る（入っている間はラッチ）
-      if (B.on0 && !B.c0 && B.r0 < 0.05) B.click = 0.5; B.c0 = B.on0 ? 1 : 0;
-      if (B.on1 && !B.c1 && B.r1 < 0.05) B.click = 0.5; B.c1 = B.on1 ? 1 : 0;
-      B.r0 = ramp(B.r0, B.on0, T.ramp0 || 3.5, T.dn0); B.r1 = ramp(B.r1, B.on1, T.ramp1 || 2.2, T.dn1); B.q0 = 1;
+    if (p.blower === 'eh200') {   // 3群（三相・可変電圧で起動）: lag1 秒ずつ遅れて順に起動し、それぞれ ramp0 秒でほぼ直線に全速へ（録音 i-0gcl7keBo 46〜52.5秒）
+      B.ton = B.on0 ? (B.ton || 0) + dt : 0; if (B.on0 && !B.c0) B.click = 0.5; B.c0 = B.on0;
+      B.on1 = B.on0; for (let k = 0; k < 3; k++) B['r' + k] = ramp(B['r' + k] || 0, B.on0 && B.ton >= k * T.lag1 ? 1 : 0, T.ramp0, T.dn0);
+    } else if (p.blower === '1000') {
+      // 接触器は切→入の変わり目で1回だけ鳴る（羽根がまだ回っていても鳴る。入っている間はラッチ）
+      if (B.on0 && !B.c0) B.click = 0.5; B.c0 = B.on0 ? 1 : 0;
+      if (B.on1 && !B.c1) B.click = 0.5; B.c1 = B.on1 ? 1 : 0;
+      B.r0 = ramp(B.r0, B.on0, T.ramp0, T.dn0); B.r1 = ramp(B.r1, B.on1, T.ramp1, T.dn1); B.q0 = 1;
+      B.t1 = B.on1 ? (B.t1 || 0) + dt : 0; B.r2 = ramp(B.r2 || 0, B.on1 && B.t1 > T.lag2 ? 1 : 0, T.ramp1, T.dn1);   // 抵抗器用の約10秒後に加わる 238.8Hz の列（録音 7gFtF-FxfMw）
     } else {
-      if (B.on0 && B.a0 + B.b0 < 0.02) B.ton0 = 0; B.ton0 += dt;
-      B.a0 = lag(B.a0, B.on0 * 0.65, 0.35, T.dn0); B.b0 = lag(B.b0, B.on0 * 0.35, 2.5, T.dn0);
-      B.r0 = B.a0 + B.b0; B.r1 = lag(B.r1, B.on1, T.up1, T.dn1);
-      const x = B.ton0 / 1.2; B.q0 = B.on0 ? 1 + 0.6 * x * Math.exp(1 - x) : 1;   // 起動時の風音の膨らみ（最大 ×1.6 ≈ +4dB）
+      if (B.on0 && !B.c0) { B.ton0 = 0; B.sw = 1 - (B.a0 + B.b0); } B.c0 = B.on0; B.ton0 += dt;
+      if (B.on0) { B.a0 = lag(B.a0, 0.65, 0.35, T.dn0); B.b0 = lag(B.b0, 0.35, 2.5, T.dn0); } else { const q = B.a0 + B.b0, x = p.blower === '103' ? Math.exp(-dt / T.dn0) : q > 0 ? stop(q, T.dn0) / q : 0;   // 103系の停止は録音が無いので従来の指数のまま
+        B.a0 *= x; B.b0 *= x; }
+      B.r0 = B.a0 + B.b0;
+      const x = B.ton0 / 1.2; B.q0 = B.on0 ? 1 + 0.6 * B.sw * x * Math.exp(1 - x) : 1;   // 起動時の風音の膨らみ（止まった状態から入れて最大 ×1.6 ≈ +4dB。回っているうちに入れ直すと小さい）
     }
     return B;
   },
@@ -1966,7 +2545,7 @@ const VEH = {
     const fM = VEH.rotorHz(p, st.kmh), ph = db ? 'db' : S.ph === 'off' ? 'off' : S.ph === 'br' ? 'br' : S.wk ? 'wf' : ['ser', 'sp', 'par'][S.c];
     return {
       t: { f1: 0, a: 0, fc: 1000, I: 0, gate: 0, rps: VEH.motorRps(p, st.kmh), vms: st.kmh / 3.6, torq: Math.min(1.2, st.torq), regen: 0,
-        bc: st.bc, hA: st.hA, hR: st.hR, hB: st.hB, hE: st.hE, cp: st.cpRun, cpP: st.cpOn, cpL: st.cpL, hP: st.hP, wrps: st.kmh / 3.6 / (Math.PI * p.wheel), dcI: Math.abs(Ia), fch: 0, bw0: B ? B.r0 : 0, bw1: B ? B.r1 : 0, bwq0: B ? B.q0 || 1 : 1 }, ev: ev || (B && B.click ? { type: 'cam', amp: B.click } : null),
+        bc: st.bc, bcT: st.bcT, hB: st.hB, hE: st.hE, cp: st.cpRun, cpP: st.cpOn, cpL: st.cpL, hP: st.hP, wrps: st.kmh / 3.6 / (Math.PI * p.wheel), dcI: Math.abs(Ia), fch: 0, bw0: B ? B.r0 : 0, bw1: B ? B.r1 : 0, bw2: B ? B.r2 || 0 : 0, bwq0: B ? B.q0 || 1 : 1 }, ev: ev || (B && B.click ? { type: 'cam', amp: B.click } : null),
       mode: 0, N: 3, lv3: 0, cm: 0, rnd: 0, dead: 0, fcJump: false, pol: 0, dc: 1,
       info: { f1: fM, fc: 0, seg, segs, mode: s.m, n: s.n, am: 0, fr: fM, regen: db, I: Ia, held: 0,
         dc: { loco: 1, ph, c: S.c, k: db ? s.n : ph === 'wf' ? S.wk : mainK, sub: S.k, phi: S.beta, Ia, fch: 0, air: n < 0 && !db && st.kmh > 0, T },
@@ -2071,7 +2650,7 @@ const VEH = {
     const fM = VEH.rotorHz(p, st.kmh), ph = db ? 'db' : S.ph === 'off' ? 'off' : S.ph === 'br' ? 'br' : S.wk ? 'wf' : ['ser', 'par'][S.c];
     return {
       t: { f1: 0, a: 0, fc: 1000, I: 0, gate: 0, rps: VEH.motorRps(p, st.kmh), vms: st.kmh / 3.6, torq: Math.min(1.2, st.torq), regen: 0,
-        bc: st.bc, hA: st.hA, hR: st.hR, hB: st.hB, hE: st.hE, cp: st.cpRun, cpP: st.cpOn, cpL: st.cpL, hP: st.hP, wrps: st.kmh / 3.6 / (Math.PI * p.wheel), dcI: Math.abs(Ia), fch: 0, dcF: db ? 1 : VEH.locoG(q, S.beta),
+        bc: st.bc, bcT: st.bcT, hB: st.hB, hE: st.hE, cp: st.cpRun, cpP: st.cpOn, cpL: st.cpL, hP: st.hP, wrps: st.kmh / 3.6 / (Math.PI * p.wheel), dcI: Math.abs(Ia), fch: 0, dcF: db ? 1 : VEH.locoG(q, S.beta),
         bw0: B ? B.r0 : 0, bw1: B ? B.r1 : 0, bwq0: B ? B.q0 || 1 : 1 }, ev,
       mode: 0, N: 3, lv3: 0, cm: 0, rnd: 0, dead: 0, fcJump: false, pol: 0, dc: 1,
       info: { f1: fM, fc: 0, seg, segs, mode: s.m, n: s.n, am: 0, fr: fM, regen: db, I: Ia, held: 0,
@@ -2169,7 +2748,7 @@ const VEH = {
     const fM = VEH.rotorHz(p, st.kmh), flux = regen ? S.phiB : S.phi;
     return {
       t: { f1: 0, a: 0, fc: 1000, I: 0, gate: 0, rps: VEH.motorRps(p, st.kmh), vms: st.kmh / 3.6, torq: st.torq, regen: regen ? 1 : 0,
-        bc: st.bc, hA: st.hA, hR: st.hR, hB: st.hB, hE: st.hE, cp: st.cpRun, cpP: st.cpOn, cpL: st.cpL, hP: st.hP, wrps: st.kmh / 3.6 / (Math.PI * p.wheel), dcI: Math.abs(Ia), fch: 0, dcF: flux,
+        bc: st.bc, bcT: st.bcT, hB: st.hB, hE: st.hE, cp: st.cpRun, cpP: st.cpOn, cpL: st.cpL, hP: st.hP, wrps: st.kmh / 3.6 / (Math.PI * p.wheel), dcI: Math.abs(Ia), fch: 0, dcF: flux,
         chD, chA, chHz }, ev,
       mode: 0, N: 3, lv3: 0, cm: 0, rnd: 0, dead: 0, fcJump: false, pol: 0, dc: 1,
       info: { f1: fM, fc: 0, seg, segs, mode: s.m, n: s.n, am: 0, fr: fM, regen, I: Ia, held: 0,
@@ -2192,11 +2771,11 @@ const VEH = {
   },
 };
 for (const k in PRESETS) if (PRESETS[k].device === 'GTO') PRESETS[k].modes.unshift([380, 4, 0.7]);   // 低キャリア帯の放射（音響担当の指摘）
-/* 空気系の仕様（形式ごと）: cp=空気圧縮機の方式（VEH.CPK / RailCore.cpDefs）、brake=ブレーキ方式（VEH.air）、shoe=制輪子 'cast'鋳鉄|'comp'合成、clasp=両抱き踏面、disc=付随台車ディスクの割合、src=出所
+/* 空気系の仕様（形式ごと）: cp=空気圧縮機の方式（VEH.CPK / core/cp-core.js の CpSynth.defs）、brake=ブレーキ方式（VEH.air）、shoe=制輪子 'cast'鋳鉄|'comp'合成、clasp=両抱き踏面、disc=付随台車ディスクの割合、rel=全緩めの始めに弁が開き直す時刻[s]（「カチカチ」。省略=なし）、src=出所
  *  出所は日本語版Wikipedia（2026-11 参照）。「推定」は資料が見つからず同時代・同事業者の車両から推した値 */
 const AIR_SPEC = {
-  e233: { cp: 'screw', brake: 'ecb', shoe: 'comp', disc: 0.3, src: 'MH3124-C1600SN3 スクリュー（ナブテスコ）' },
-  e233k: { cp: 'screw', brake: 'ecb', shoe: 'comp', disc: 0.3, src: 'MH3124-C1600SN3 スクリュー' },
+  e233: { cp: 'screw', brake: 'ecb', shoe: 'comp', disc: 0.3, rel: [0.21, 0.35, 0.43, 0.53], src: 'MH3124-C1600SN3 スクリュー（ナブテスコ）' },
+  e233k: { cp: 'screw', brake: 'ecb', shoe: 'comp', disc: 0.3, rel: [0.21, 0.35, 0.43, 0.53], src: 'MH3124-C1600SN3 スクリュー' },
   e231: { cp: 'screw', brake: 'ecb', shoe: 'comp', disc: 0.3, src: '低騒音形スクリュー' },
   e231k: { cp: 'screw', brake: 'ecb', shoe: 'comp', disc: 0.3, src: '低騒音形スクリュー' },
   jre209: { cp: 'screw', brake: 'ecb', shoe: 'comp', disc: 0.3, src: 'クノール製スクリュー' },
@@ -2204,6 +2783,7 @@ const AIR_SPEC = {
   e131: { cp: 'scroll', brake: 'ecb', shoe: 'comp', disc: 0.3, src: 'MH3139-C1000EF スクロール' },
   metro16000: { cp: 'scroll', brake: 'ecb', shoe: 'comp', disc: 0.3, src: 'MBU1600YG-2 スクロール' },
   metro18000: { cp: 'scroll', brake: 'ecb', shoe: 'comp', disc: 0.3, src: '推定（16000系と同じスクロール）' },
+  metro18000_2: { cp: 'scroll', brake: 'ecb', shoe: 'comp', disc: 0.3, src: '推定（1次車と同じ）' },
   tokyu2020: { cp: 'oilFree', brake: 'ecb', shoe: 'comp', disc: 0.3, src: 'VV180-T オイルフリーレシプロ（クノール）' },
   tokyu9000: { cp: 'acRecip', brake: 'ecb', shoe: 'comp', disc: 0, src: '推定（VVVF車なので三相交流駆動のレシプロとした。資料未確認）' },
   tokyu5000: { cp: 'screw', brake: 'ecb', shoe: 'comp', disc: 0, src: 'AR1444-RWS20A/C スクリュー（6次車以降は三菱スクロール MBU1600YG-1）、回生併用電気指令式電磁直通。disc は未確認(推定0)' },
@@ -2228,7 +2808,13 @@ const AIR_SPEC = {
   metro6000: { cp: 'acRecip', brake: 'ecb', shoe: 'comp', disc: 0, src: 'C-2000M系レシプロ（1次量産車 C-2000M、4次車 C-2000L）。ATC連動の電気指令式。駆動方式・制輪子は推定' },
   ef64: { cp: 'loco', brake: 'auto', shoe: 'cast', disc: 0, src: 'MH92B-C3000、EL14AS自動空気ブレーキ' },
   ef64_1000: { cp: 'loco', brake: 'auto', shoe: 'cast', disc: 0, src: 'MH3064A-C3000、EL14AS自動空気ブレーキ' },
+  eh200: { cp: 'locoAc', brake: 'auto', shoe: 'comp', disc: 0, src: '空気圧縮機は型式不明・音は録音から（27.25Hz の3気筒と推定）。発電ブレーキ併用の自動空気ブレーキ。制輪子は推定' },
 };
+/* sq: 停車直前の車輪の鳴き（「キー」）の出やすさ 0〜1（2026-11-07）。実車の客室録音で 211系は2本とも 4〜5kHz で強く鳴き、E233系は鳴かなかった（YouTube NcrP9LB_dxU・ekYqAL_vhlk・V4oXTOQNDVA）。
+ *  決め方: 国鉄・JR初期・昭和〜平成初期の私鉄車は SQ_OLD の値（1 前後〜0.3）、表に無い形式は鋳鉄制輪子なら 1、それ以外（平成以降の電気指令式の車）は 0（鳴かない。0.1 でも出れば純音なので帯域の中央値より 30dB 上に立った）。
+ *  録音で確かめたのは 211系（鳴く）と E233系（鳴かない）だけで、ほかの形式の値は推定 */
+const SQ_OLD = { jnr211: 1, jnr205: 0.8, jre205_5000: 0.8, jnr103: 1, jnr201: 1, ef64: 0.7, ef64_1000: 0.7, tokyu8500: 0.8, odakyu1000: 0.6, metro6000: 0.7, keisei3700: 0.4, keio8000: 0.4, hankyu8300: 0.4, jrw207: 0.4, jrc313: 0.3, keikyu: 0.4, keikyu1000t: 0.3, tokyu9000: 0.4 };
+for (const k in AIR_SPEC) if (AIR_SPEC[k].sq === undefined) AIR_SPEC[k].sq = SQ_OLD[k] !== undefined ? SQ_OLD[k] : AIR_SPEC[k].shoe === 'cast' ? 1 : 0;
 for (const k in AIR_SPEC) if (PRESETS[k]) PRESETS[k].air = AIR_SPEC[k];
 for (const k in PRESETS) if (PRESETS[k].motor === 'DC') VEH.dcPlan(PRESETS[k]);                           // 表示用の段 segs/bsegs を生成
 if (typeof module !== 'undefined') module.exports = { PRESETS, VEH, NOTCH_P };
@@ -2243,10 +2829,11 @@ const RailCore = new Function(CORE_SRC + ';return RailCore;')();
 
 /* ---------- 聴取位置: チャンネルごとの [LPF, ピーク周波数, ピーク利得dB, 利得]（0=磁気 1=近接 2=機械 3=軌道）---------- */
 const POS = {
-  cabin:    { ch: [[1800, 260, 4, 0.5], [1100, 1000, 0, 0.06], [1800, 900, 0, 0.55], [3500, 125, 4, 0.9], [5500, 3000, 2, 0.55]], wet: 0.12 },   // 軌道: LPF 2200→3500Hz・山 250Hz+3dB→125Hz+4dB（2026-11-04 客室録音14本[C]の走行中は 3k〜8kHz が不足、63〜157Hz の床の唸りが約6dB不足。audio.js applyPos）
+  cabin:    { ch: [[1800, 260, 4, 0.5], [1100, 1000, 0, 0.06], [1800, 900, 0, 0.55], [3500, 125, 4, 0.9], [3500, 250, 6, 0.5]], wet: 0.12 },   // 軌道: LPF 2200→3500Hz・山 250Hz+3dB→125Hz+4dB（2026-11-04 客室録音14本[C]の走行中は 3k〜8kHz が不足、63〜157Hz の床の唸りが約6dB不足。audio.js applyPos）
+  // ↑ブレーキ・空気系（最後の項目）: 2026-11-07 LPF 5500→3500Hz・山 3kHz +2dB→250Hz +6dB（3500Hz より下げると 4〜5kHz の鳴きが録音より弱くなる。同じ ch4 の空気圧縮機の客室の音色は録音で確かめていない）（床下の空気音は床を通ると高域が落ちる。BVE の E233 車内の緩解音は 250Hz が山で 2〜4kHz は −10〜−12dB、旧版は 2kHz が山だった）
   under:    { ch: [[10000, 1000, 0, 1.15], [14000, 1000, 0, 1.0], [10000, 1000, 0, 1.0], [10000, 1000, 0, 1.1], [14000, 1000, 0, 1.1]], wet: 0.0 },
-  cab:      { ch: [[700, 300, 2, 0.12], [600, 300, 0, 0.0], [900, 300, 0, 0.12], [2400, 300, 2, 0.85], [4500, 2600, 3, 0.5]], wet: 0.12 },
-  platform: { ch: [[12000, 1000, 0, 1.0], [14000, 1000, 0, 0.8], [12000, 1000, 0, 0.9], [12000, 1000, 0, 0.9], [14000, 1000, 0, 1.1]], wet: 0.03 },
+  cab:      { ch: [[700, 300, 2, 0.12], [600, 300, 0, 0.0], [900, 300, 0, 0.12], [2400, 300, 2, 0.85], [4500, 2600, 3, 0.5]], wet: 0.12 },   // 運転台の ch4（ブレーキ・空気）は旧版のまま: 運転台ではブレーキ管・制輪子の音が床を通らず近くで聞こえ、運転台の録音で確かめていない（2026-11-07 の客室の 250Hz の山は床越しの値）
+  platform: { ch: [[12000, 1000, 0, 1.0], [14000, 1000, 0, 0.8], [12000, 1000, 0, 0.9], [12000, 1000, 0, 0.9], [14000, 1000, 0, 1.1]], wet: 0.1 },   // 反響 0.03→0.1（2026-12-24: ホームの屋根・向かいの壁の反射を app/room.js で作ったので、鳴きや緩めの響きが聞こえる量に）
 };
 const MIX = [['mag', 'モータ磁気音', 1], ['near', 'インバータ近接', 0.12], ['gear', '歯車', 0.5], ['fan', 'ファン', 0.25], ['roll', '転動音', 0.55],
   ['joint', '継目音', 0.8], ['wind', '風切り', 0.35], ['brake', 'ブレーキ', 0.5], ['cp', '空気圧縮機', 0.4], ['amb', '空調・SIV', 0.5], ['blower', 'ブロアー', 0.5], ['master', '全体音量', 0.8], ['reverb', '反響', 1]];
@@ -2259,7 +2846,37 @@ let presetKey = 'e233', preset = PRESETS.e233;
 const st = VEH.newState();
 let lastMsg = null, posKey = 'cabin', listenerX = 0;
 
-// [app/audio.js] 音声エンジン: AudioWorklet にコア(RailCore)を載せ、7ch→聴取位置EQ→車外の距離効果→反響→リミッタ→出力。startAudio / applyPreset(形式→コアへ) / applyPos / applyLev
+// [app/room.js] 反響のインパルス応答（2026-12-24）。旧版はどこで聞いても同じ0.4秒の雑音の尾だけだった → 聴取位置の空間の形から、壁・天井・床・ホームの屋根で跳ね返る初期反射（鏡像法）を求め、その後に拡散した尾をつなぐ
+//   roomIR(聴取位置, サンプリング周波数) → { L, R }（Float32Array、エネルギー1）。DOM も Web Audio も使わない（検証/render_scene.js も同じ関数で書き出す）
+//   寸法: 客室は通勤形の内寸の目安 19.5×2.8×2.25m、運転台 1.8×2.8×2.1m、ホームは線路と上屋（高さ4.5m）・反対側の壁まで12m。反射率・残響時間は推定（客室は座席と乗客で吸われて短い）
+const ROOM = {   // dim=[長さ,幅,高さ], src=音の入口 [x, 左端からの割合, z], lis=耳, refl=[端,側壁,床,天井]の反射率, damp=1回の反射で高域が落ちる割合, rt=尾の残響時間s, tail=尾の量（初期反射のエネルギー比）, sprd=尾が立ち上がるまでs
+  cabin:    { dim: [19.5, 2.8, 2.25], src: [8.6, 0.12, 0.05], lis: [9.9, 1.15, 1.2], refl: [0.6, 0.62, 0.5, 0.66], damp: 0.3, rt: 0.32, tail: 0.6, sprd: 0.02 },
+  cab:      { dim: [1.8, 2.8, 2.1], src: [1.0, 0.15, 0.05], lis: [0.9, 1.0, 1.25], refl: [0.7, 0.6, 0.5, 0.6], damp: 0.3, rt: 0.2, tail: 0.5, sprd: 0.01 },
+  platform: { dim: [90, 13, 4.6], src: [45, 0.25, 0.5], lis: [47.5, 7.2, 2.6], refl: [0, 0.55, 0.75, 0.6], damp: 0.18, rt: 0.9, tail: 0.8, sprd: 0.05 },
+};
+function roomIR(pos, sr) {
+  const Q = ROOM[pos] || ROOM.cabin, n = Math.round(sr * (Q.rt * 1.15 + 0.03)), out = [], D = Q.dim; let sd = 20261224;
+  const rnd = () => { sd ^= sd << 13; sd ^= sd >>> 17; sd ^= sd << 5; return (sd >>> 0) / 2147483648 - 1; };
+  for (let ch = 0; ch < 2; ch++) {
+    const d = new Float32Array(n), S = [Q.src[0], D[1] * (ch ? 1 - Q.src[1] : Q.src[1]), Q.src[2]], A = [Q.lis[0], Q.lis[1] + (ch ? 0.09 : -0.09), Q.lis[2]], r0 = Math.hypot(S[0] - A[0], S[1] - A[1], S[2] - A[2]), M = 4;
+    for (let i = -2; i <= 2; i++) for (let j = -M; j <= M; j++) for (let k = -M; k <= M; k++) {
+      const nr = Math.abs(i) + Math.abs(j) + Math.abs(k); if (!nr || nr > 5) continue;
+      const img = (m, s, L) => m % 2 ? (m + 1) * L - s : m * L + s, x = img(i, S[0], D[0]) - A[0], y = img(j, S[1], D[1]) - A[1], z = img(k, S[2], D[2]) - A[2], r = Math.hypot(x, y, z);
+      const fl = k > 0 ? Math.floor(k / 2) : Math.ceil(-k / 2), g = Math.pow(Q.refl[0], Math.abs(i)) * Math.pow(Q.refl[1], Math.abs(j)) * Math.pow(Q.refl[2], fl) * Math.pow(Q.refl[3], Math.abs(k) - fl) * r0 / r * (nr % 2 ? 1 : 0.9);
+      if (g < 1e-3) continue;
+      const t = (r - r0) / 343 * sr, i0 = Math.floor(t), a = Math.pow(1 - Q.damp, nr); let y0 = g * a; if (i0 < 1 || i0 > n - 40) continue;   // 反射のたびに高域が減る: 1次LP の応答を書き込む
+      const f = t - i0; for (let q = 0; q < 32; q++) { d[i0 + q] += y0 * (1 - f); d[i0 + q + 1] += y0 * f; y0 *= 1 - a; }
+    }
+    let e = 0; for (const v of d) e += v * v;
+    let lp = 0, et = 0; const tl = new Float32Array(n);   // 拡散した尾: 指数減衰の雑音。高域ほど速く消える
+    for (let i = 0; i < n; i++) { const t = i / sr, k = 0.2 + 0.6 * Math.exp(-t / (Q.rt * 0.3)); lp += (rnd() - lp) * k; tl[i] = lp * Math.exp(-6.9 * t / Q.rt) * Math.min(1, t / Q.sprd); et += tl[i] * tl[i]; }
+    const kt = Math.sqrt(Q.tail * e / et); e = 0; for (let i = 0; i < n; i++) { d[i] += tl[i] * kt; e += d[i] * d[i]; }
+    e = 1 / Math.sqrt(e); for (let i = 0; i < n; i++) d[i] *= e;
+    out.push(d);
+  }
+  return { L: out[0], R: out[1] };
+}
+// [app/audio.js] 音声エンジン: AudioWorklet にコア(RailCore)を載せ、8ch→聴取位置EQ→車外の距離効果→反響→リミッタ→出力。startAudio / applyPreset(形式→コアへ) / applyPos / applyLev
 /* ---------- 音声エンジン ---------- */
 const eng = { ctx: null, node: null, core: null, ready: false };
 async function startAudio() {
@@ -2276,25 +2893,25 @@ process(i,o){const out=o[0];if(out.length<5)return true;this.core.process(out,ou
 registerProcessor('rail-proc',RailProc);`;
     const url = URL.createObjectURL(new Blob([src], { type: 'application/javascript' }));
     await ctx.audioWorklet.addModule(url);
-    node = new AudioWorkletNode(ctx, 'rail-proc', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [7] });
+    node = new AudioWorkletNode(ctx, 'rail-proc', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [8] });
     eng.post = m => node.port.postMessage(m);
   } catch (e) {
     console.warn('AudioWorklet不可→ScriptProcessorで代替', e);
-    node = ctx.createScriptProcessor(1024, 0, 7); const core = new RailCore(ctx.sampleRate); eng.core = core;
-    node.onaudioprocess = ev => { const ob = ev.outputBuffer, ch = [0, 1, 2, 3, 4, 5, 6].map(k => ob.getChannelData(k)); for (let i = 0; i < ch[0].length; i += 128) core.process(ch.map(c => c.subarray(i, i + 128)), Math.min(128, ch[0].length - i)); };
+    node = ctx.createScriptProcessor(1024, 0, 8); const core = new RailCore(ctx.sampleRate); eng.core = core;
+    node.onaudioprocess = ev => { const ob = ev.outputBuffer, ch = [0, 1, 2, 3, 4, 5, 6, 7].map(k => ob.getChannelData(k)); for (let i = 0; i < ch[0].length; i += 128) core.process(ch.map(c => c.subarray(i, i + 128)), Math.min(128, ch[0].length - i)); };
     eng.post = m => core.set(m);
     $('msg').textContent = 'AudioWorklet非対応のため代替処理で動作中';
   }
   eng.node = node;
-  // コア出力7ch: 0=磁気L(群A) 1=近接 2=機械 3=軌道L 4=ブレーキ 5=磁気R(群B) 6=軌道R → 2chにまとめる
-  const split = ctx.createChannelSplitter(7); node.connect(split);
-  const bus = ctx.createChannelMerger(2);
-  eng.chains = [0, 1, 2, 3, 4, 5, 6].map(k => {
+  // コア出力8ch: 0=磁気L(群A) 1=近接 2=機械 3=軌道L 4=ブレーキ・空気L 5=磁気R(群B) 6=軌道R 7=ブレーキ・空気R → 2chにまとめる
+  const split = ctx.createChannelSplitter(8); node.connect(split);
+  const bus = ctx.createChannelMerger(4);   // 0,1=軌道音以外の L,R  2,3=軌道音（転動・継目）の L,R
+  eng.chains = [0, 1, 2, 3, 4, 5, 6, 7].map(k => {
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.7;
     const pk = ctx.createBiquadFilter(); pk.type = 'peaking'; pk.Q.value = 1.0;
     const g = ctx.createGain(); split.connect(lp, k); lp.connect(pk); pk.connect(g);
-    if (k !== 5 && k !== 6) g.connect(bus, 0, 0);   // L
-    if (k !== 0 && k !== 3) g.connect(bus, 0, 1);   // R
+    if (k === 3 || k === 6) g.connect(bus, 0, k === 3 ? 2 : 3);
+    else { if (k < 5) g.connect(bus, 0, 0); if (k !== 0 && k !== 4) g.connect(bus, 0, 1); }   // L / R
     return { lp, pk, g };
   });
   // 車外: 距離遅延(ドップラー)・空気吸収・距離減衰
@@ -2302,9 +2919,12 @@ registerProcessor('rail-proc',RailProc);`;
   const dg = ctx.createGain(); bus.connect(delay); delay.connect(dlp); dlp.connect(dg);
   // リミッタ（常時圧縮のポンピングを避け、ピークだけ抑える）＋ tanh ソフトクリップ
   const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -6; comp.knee.value = 0; comp.ratio.value = 12; comp.attack.value = 0.003; comp.release.value = 0.15;
-  const dry = ctx.createGain(); dg.connect(dry); dry.connect(comp);
-  const conv = ctx.createConvolver(); conv.normalize = false; conv.buffer = makeIR(ctx, 0.4); const wet = ctx.createGain(); dg.connect(conv); conv.connect(wet); wet.connect(comp);
+  const sp4 = ctx.createChannelSplitter(4), dry = ctx.createChannelMerger(2), trk = ctx.createChannelMerger(2), all = ctx.createGain(); dg.connect(sp4);
+  for (const i of [0, 1]) { sp4.connect(dry, i, i); sp4.connect(trk, i + 2, i); } dry.connect(comp); dry.connect(all); trk.connect(all);
+  const conv = ctx.createConvolver(); conv.normalize = false; const wet = ctx.createGain(); all.connect(conv); conv.connect(wet); wet.connect(comp);
   const master = ctx.createGain(); comp.connect(master);
+  // 軌道音はリミッタを通さない（2026-12-31）: 通すと継目の打撃のたびに 0.15秒ほど全体が引っ込み、打撃の目立ち（99%点−中央値）が 12dB → 6dB に潰れていた（OfflineAudioContext で測定）。先端は次の tanh が丸める。TRK_OUT はリミッタの自動補正（+3.3dB）のうち足す分
+  const trkOut = ctx.createGain(); trkOut.gain.value = TRK_OUT; trk.connect(trkOut); trkOut.connect(master);
   const scIn = ctx.createGain(); scIn.gain.value = 0.5; const shaper = ctx.createWaveShaper(); shaper.oversample = '2x';
   { const N = 4097, cv = new Float32Array(N); for (let i = 0; i < N; i++) cv[i] = Math.tanh(2 * (i / (N - 1) * 2 - 1)); shaper.curve = cv; }   // 入力u→tanh(u)（|u|≤2）
   master.connect(scIn); scIn.connect(shaper);
@@ -2315,13 +2935,13 @@ registerProcessor('rail-proc',RailProc);`;
   eng.fbuf = new Uint8Array(an.frequencyBinCount);
   applyPreset(); applyLev();
 }
-function makeIR(ctx, rt) {   // 合成インパルス応答: 指数減衰ノイズ、高域ほど速く減衰。左右独立＝広がり。エネルギー1に正規化（normalize=false で使う）
-  const len = Math.round(ctx.sampleRate * rt * 1.2), b = ctx.createBuffer(2, len, ctx.sampleRate);
-  for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); let lp = 0, e = 0;
-    for (let i = 0; i < len; i++) { const t = i / ctx.sampleRate, n = Math.random() * 2 - 1; const k = 0.25 + 0.7 * Math.exp(-t / (rt * 0.3)); lp += (n - lp) * k; d[i] = lp * Math.exp(-6.9 * t / rt) * (i < 40 ? i / 40 : 1); e += d[i] * d[i]; }
-    const s = 1 / Math.sqrt(e); for (let i = 0; i < len; i++) d[i] *= s; }
-  return b;
+const irCache = {};
+function setRoom(pos) {   // 反響を聴取位置の空間に合わせる（app/room.js の roomIR。normalize=false で使う）。床下は反響なし（wet 0）なので変えない
+  if (pos === 'under' || eng.roomPos === pos) return; eng.roomPos = pos;
+  if (!irCache[pos]) { const h = roomIR(pos, eng.ctx.sampleRate), b = eng.ctx.createBuffer(2, h.L.length, eng.ctx.sampleRate); b.getChannelData(0).set(h.L); b.getChannelData(1).set(h.R); irCache[pos] = b; }
+  eng.conv.buffer = irCache[pos];
 }
+const TRK_OUT = 1.2;   // 軌道音の出力の利得
 const WET_K = 2.1;   // 客室 wet 0.12×2.1=0.25 → 直接音比 約−12dB
 function applyPreset() {
   if (!eng.ready) return;
@@ -2330,7 +2950,7 @@ function applyPreset() {
 }
 function applyPos() {
   if (!eng.ready) return;
-  const P = POS[posKey], t = eng.ctx.currentTime;
+  const P = POS[posKey], t = eng.ctx.currentTime; setRoom(posKey);
   let chs = posKey === 'cab' && preset.frontM ? [[900, 300, 2, 0.35], [600, 300, 0, 0.02], [1100, 300, 0, 0.35], P.ch[3], [5000, 2600, 3, 0.7]] : P.ch;   // 先頭車が電動車
   // IGBT・SiC 車（VEH.acoustic の cab。rad とは別。参考にした客室録音がどれも遮音の良い新しい車体なので）の客室: 磁気音の LPF を 1800→2600Hz。2fc（1.5〜2.4kHz）・27P の線（1.9〜3kHz）が主役なので削りすぎない（KATO E233/E235 試聴音源で 2〜3kHz の帯が明瞭）。
   //   直流機・GTO 車は 1800Hz のまま（実車録音に合わせた従来の調整を保つ）
@@ -2342,9 +2962,10 @@ function applyPos() {
   else if (posKey === 'cabin' && preset.device === 'GTO') chs = [chs[0].slice(0, 3).concat([0.35]), chs[1], chs[2], chs[3], chs[4]];
   //   cabMag（形式ごと, dB）: 客室だけ磁気音を下げる。車体の遮音が良く、台車近くでは大きい VVVF 音が客室ではほとんど聞こえない形式（16000系: 台車間近の録音で 2fc〜4fc 帯が最大帯と同程度、客室録音では 63Hz 帯より16〜21dB下）
   if (posKey === 'cabin' && preset.cabMag) chs = [chs[0].slice(0, 3).concat([chs[0][3] * Math.pow(10, preset.cabMag / 20)])].concat(chs.slice(1));
-  const CH7 = [0, 1, 2, 3, 4, 0, 3];   // 7ch → POS の5項目（5=磁気R は磁気、6=軌道R は軌道と同じEQ）
-  CH7.forEach((j, k) => { const c = chs[j], ch = eng.chains[k]; ch.lp.frequency.setTargetAtTime(c[0], t, 0.05); ch.pk.frequency.setTargetAtTime(c[1], t, 0.05); ch.pk.gain.setTargetAtTime(c[2], t, 0.05); ch.g.gain.setTargetAtTime(c[3], t, 0.05); });
+  const CH8 = [0, 1, 2, 3, 4, 0, 3, 4];   // 8ch → POS の5項目（5=磁気R は磁気、6=軌道R は軌道、7=ブレーキR はブレーキと同じEQ）
+  CH8.forEach((j, k) => { const c = chs[j], ch = eng.chains[k]; ch.lp.frequency.setTargetAtTime(c[0], t, 0.05); ch.pk.frequency.setTargetAtTime(c[1], t, 0.05); ch.pk.gain.setTargetAtTime(c[2], t, 0.05); ch.g.gain.setTargetAtTime(c[3], t, 0.05); });
   eng.wet.gain.setTargetAtTime(P.wet * lev.reverb * WET_K, t, 0.05);
+  eng.post({ pos: posKey, rattle: posKey === 'cabin' ? 1 : posKey === 'cab' ? 0.7 : 0 });   // 内装のビビり（2026-11-06）は車内だけ。床下・ホームでは鳴らさない
   if (posKey !== 'platform') { eng.delay.delayTime.setTargetAtTime(0, t, 0.05); eng.dlp.frequency.setTargetAtTime(20000, t, 0.05); eng.dg.gain.setTargetAtTime(1, t, 0.05); }
   $('platBox').style.display = posKey === 'platform' ? '' : 'none';
 }
@@ -2352,10 +2973,10 @@ function applyLev() {
   if (!eng.ready) return;
   const l = {}; for (const k of ['mag', 'near', 'gear', 'fan', 'roll', 'joint', 'wind', 'brake', 'cp', 'amb', 'blower']) l[k] = lev[k];
   for (const g in GROUPS) if (mute[g]) GROUPS[g].forEach(k => l[k] = 0);
-  if (preset.blower && preset.dc.type === 'loco') l.fan = 0;   // 機関車の主電動機は強制通風（自己通風ファンの音は無く、ブロアー音になる）。103系の主抵抗器ブロワは別（MT55 は自己通風）
+  if (preset.blower && preset.blower !== '103') l.fan = 0;   // 機関車の主電動機は強制通風（自己通風ファンの音は無く、ブロアー音になる）。103系の主抵抗器ブロワは別（MT55 は自己通風）
   Object.assign(l, VEH.coreLev(preset));   // 回転子スロット高調波の音量（形式ごと）。出力は磁気音 ch なので VVVF音 OFF で一緒に消える
   l.mag *= preset.device === 'GTO' ? 0.5 : 1;   // GTOはリプル大で約+6dB。プリセット間の音量差をならす
-  eng.post({ lev: l, jointOn: $('jointChk').checked ? 1 : 0, blep: $('blepChk').checked ? 1 : 0 });
+  eng.post({ lev: l, jointOn: $('jointChk').checked ? 1 : 0, blep: $('blepChk').checked ? 1 : 0, turnout: 1 });   // turnout: 駅の前後の分岐器・ロングレールの接着絶縁継目（2026-11-06）
   eng.master.gain.setTargetAtTime(lev.master, eng.ctx.currentTime, 0.05);
   eng.wet.gain.setTargetAtTime(POS[posKey].wet * lev.reverb * WET_K, eng.ctx.currentTime, 0.05);
 }
@@ -2364,10 +2985,12 @@ function applyLev() {
 let lastT = performance.now(), demo = null;
 function tick() {
   const now = performance.now(), dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
+  pollMascon();   // 瑞起マスコン（app/mascon.js）
   if (demo) runDemo(dt);
   const msg = VEH.step(st, preset, dt); lastMsg = msg;
   if (eng.ready) {
-    eng.post({ t: msg.t, mode: msg.mode, N: msg.N, lv3: msg.lv3, pol: msg.pol, rnd: msg.rnd, cm: msg.cm, fcJump: msg.fcJump, ev: msg.ev });
+    const on = eng.ctx.state === 'running';   // 消音中（suspend・電話などの割り込み）は一回きりの音を送らず、ブレーキ音も今の圧に合わせておく（消音中の停車・緩めが、音を戻した瞬間に鳴らない）
+    eng.post({ t: msg.t, mode: msg.mode, N: msg.N, lv3: msg.lv3, pol: msg.pol, rnd: msg.rnd, cm: msg.cm, fcJump: msg.fcJump, ev: on ? msg.ev : null, brClr: on && eng.wasOn ? 0 : 1 }); eng.wasOn = on;   // 最初に音を出すときも今の圧から始める（込めたままで「プシュッ」と鳴らない）
     if (posKey === 'platform') {
       const dx = st.x - listenerX, r = Math.sqrt(dx * dx + 16), t = eng.ctx.currentTime;
       eng.delay.delayTime.setTargetAtTime(Math.min(3.9, r / 343), t, 0.04);
@@ -2383,8 +3006,8 @@ function runDemo(dt) {
   demo.t += dt;
   if (demo.ph === 0) { setNotch(5); if (st.kmh >= Math.min(80, preset.vmax - 10)) { demo.ph = 1; demo.t = 0; } }
   else if (demo.ph === 1) { setNotch(0); if (demo.t > 6) { demo.ph = 2; } }
-  else if (demo.ph === 2) { setNotch(st.kmh > 25 ? -5 : -3); if (st.kmh === 0) { demo.ph = 3; demo.t = 0; } }
-  else if (demo.ph === 3) { if (demo.t > 2) { setNotch(0); demo = null; $('demoBtn').classList.remove('on'); } }
+  else if (demo.ph === 2) { setNotch(VEH.demoNotch(st.kmh, 0)); if (st.kmh === 0) { demo.ph = 3; demo.t = 0; } }
+  else if (demo.ph === 3) { setNotch(VEH.demoNotch(0, demo.t)); if (demo.t > 2.5) { setNotch(0); demo = null; $('demoBtn').classList.remove('on'); } }
 }
 
 // [app/ui.js] 画面操作: マスコン、形式の切替 selectPreset、ミキサー、録音、JSON読込/書出、キー操作
@@ -2488,8 +3111,10 @@ function presetUI(k) {   // ボタンの表示・最近使った形式・前回�
   if (location.hash.slice(1) !== k) try { history.replaceState(null, '', '#' + k); } catch (e) { }   // file:// でも落ちないように
 }
 function selectPreset(k, obj) {
-  for (const f of ['ebT', 'ebRel', 'hbRem', 'airN', 'pgT', 'relEv', 'bcTref']) delete st[f];   // 前の形式の空気系の一時状態を持ち越さない（relOn は残す: 緩めの途中で「プシュー」が鳴り直さない）
+  for (const f of ['ebT', 'ebRel', 'hbRem', 'airN', 'pgT', 'bcTref']) delete st[f];   // 前の形式の空気系の一時状態を持ち越さない
+  delete st.blw; st.excT = 0;   // 送風機は新しい形式の起動音から
   st.hB = st.hE = st.hP = 0; st.cpRun = st.cpL = st.cpT = 0;   // 運転中の空気圧縮機は新しい形式の起動音から鳴らし直す
+  lastMsg = null;   // 前の形式の状態で描かない（直流車→VVVF車の切替で dcLabel が落ちた）
   presetKey = k; preset = obj || PRESETS[k]; presetUI(k);
   const isDC = preset.motor === 'DC', isLoco = isDC && preset.dc.type === 'loco', isAE = isDC && preset.dc.type === 'ae', isRes = isDC && preset.dc.type === 'res', isCH = isDC && preset.dc.type === 'ch';
   if (isDC) VEH.dcPlan(preset);
@@ -2501,14 +3126,14 @@ function selectPreset(k, obj) {
   const dq = preset.dc;
   $('info').innerHTML = `<b>${esc(preset.name)}</b>　${esc(preset.device)} ${isLoco ? `直列${dq.ser}・直並列${dq.sp}・並列${dq.par}段（バーニア×${dq.vern}）＋弱め界磁F1〜F${dq.wf.length}　直流直巻電動機` : isRes ? `抵抗制御 直列${dq.ser}段・並列${dq.par}段・弱め界磁${dq.wf.length}段（計${dq.ser + dq.par + dq.wf.length}段、最弱${Math.round(dq.wf[dq.wf.length - 1] * 100)}%）　直流直巻電動機` : isAE ? `抵抗制御 直列${dq.ser}段・並列${dq.par}段＋界磁添加励磁（無段の弱め界磁 100→${Math.round(VEH.aeBeta(dq, dq.phiMin) * 100)}%）　直流直巻電動機` : isCH ? `電機子チョッパ ${dq.fch}Hz×${dq.chN || 2}相（抵抗段なし・通流率制御）＋弱め界磁（最弱${Math.round(dq.phiMin * 100)}%）　直流直巻電動機` : isDC ? `抵抗制御 直列${dq.ser}段・並列${dq.par}段＋界磁チョッパ　直流複巻電動機` : `${preset.lv}レベル　${preset.motor === 'PMSM' ? '永久磁石同期電動機' : '誘導電動機'}${preset.poles ? `（${preset.poles}極）` : ''}`} ${esc(preset.ctrl || '1C4M')}　歯車比 ${preset.gear[1]}:${preset.gear[0]} (${VEH.gearRatio(preset).toFixed(2)})　車輪径 ${preset.wheel * 1000}mm　起動加速度 ${isLoco ? (preset.accel * VEH.locoG(dq, dq.Ihi) * dq.Ihi).toFixed(1) : preset.accel}km/h/s<br>
     信頼度: ${esc(preset.conf)}　出典: ${esc(preset.src)}　${esc(preset.note || '')}<br>
-    ${isLoco || isRes ? '発電ブレーキ' : '回生パターン'}: ${preset.bsegs ? '' : '（資料なし・力行と同じ）'}信頼度 ${esc(preset.bconf || '-')}　${esc(preset.bnote || '')}<br>
+    ${isLoco || isRes ? '発電ブレーキ' : preset.elecBrake === '発電' ? '発電ブレーキのパターン' : '回生パターン'}: ${preset.bsegs ? '' : '（資料なし・力行と同じ）'}信頼度 ${esc(preset.bconf || '-')}　${esc(preset.bnote || '')}<br>
     空気系: ${esc(airTxt(preset.air))}`;
   $('json').value = JSON.stringify(preset, null, 1);
   applyPreset(); drawPattern();
 }
 function airTxt(a) {
   if (!a) return '指定なし（交流レシプロ・電気指令式として鳴らす）';
-  const CP = { dcRecip: 'レシプロ（直流電動機）', acRecip: 'レシプロ（交流電動機）', oilFree: 'オイルフリーレシプロ＋除湿装置', screw: 'スクリュー', scroll: 'スクロール', loco: '大形レシプロ（機関車）' };
+  const CP = { dcRecip: 'レシプロ（直流電動機）', acRecip: 'レシプロ（交流電動機）', oilFree: 'オイルフリーレシプロ＋除湿装置', screw: 'スクリュー', scroll: 'スクロール', loco: '大形レシプロ（機関車）', locoAc: '大形レシプロ・三相（機関車）' };
   const BK = { ecb: '電気指令式', seld: '電磁直通', auto: '自動空気' };
   return `空気圧縮機 ${CP[a.cp] || a.cp}　ブレーキ ${BK[a.brake] || a.brake}　制輪子 ${a.shoe === 'cast' ? '鋳鉄' : '合成'}${a.clasp ? '・両抱き' : ''}${a.disc ? '＋T車ディスク' : ''}　出典: ${a.src || '-'}`;
 }
@@ -2523,14 +3148,14 @@ $('cpBtn').onclick = () => { if (!st.cpOn) st.mr = Math.min(st.mr, 0.879); muted
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 /* 聴取位置・音のON/OFF・ミキサー・線路の設定はブラウザに覚えておき、次に開いたときも同じにする（「既定に戻す」で settings.js の既定値へ） */
 const MUTE0 = Object.assign({}, mute);
-function saveSet() { lsSet('rss.set', JSON.stringify({ pos: posKey, mute, lev, joint: $('jointChk').checked })); }
+function saveSet() { lsSet('rss.set', JSON.stringify({ pos: posKey, mute, lev, rail25: $('jointChk').checked })); }
 function syncSetUI() {
-  $('posSel').value = posKey; $('jointChk').checked = syncSetUI.joint !== false;
+  $('posSel').value = posKey; $('jointChk').checked = syncSetUI.joint === true;   // 既定はロングレール（2026-12-31。旧版の保存値 joint は既定が定尺だったころの値なので読まない）
   document.querySelectorAll('.tg').forEach(b => b.classList.toggle('off', !!mute[b.dataset.g]));
   $('mix').querySelectorAll('input').forEach(i => { i.value = lev[i.dataset.k]; });
 }
 try { const s = JSON.parse(lsGet('rss.set') || 'null');
-  if (s) { if (Object.prototype.hasOwnProperty.call(POS, s.pos)) posKey = s.pos; for (const g in GROUPS) if (s.mute && g in s.mute) mute[g] = !!s.mute[g]; for (const [k] of MIX) if (s.lev && isFinite(s.lev[k])) lev[k] = +s.lev[k]; syncSetUI.joint = s.joint; }
+  if (s) { if (Object.prototype.hasOwnProperty.call(POS, s.pos)) posKey = s.pos; for (const g in GROUPS) if (s.mute && g in s.mute) mute[g] = !!s.mute[g]; for (const [k] of MIX) if (s.lev && isFinite(s.lev[k])) lev[k] = +s.lev[k]; syncSetUI.joint = s.rail25 === true; }
 } catch (e) { }
 $('posSel').onchange = e => { posKey = e.target.value; if (posKey === 'platform') listenerX = st.x; applyPos(); saveSet(); e.target.blur(); };   // 選んだらフォーカスを外す（残ると ↑↓ でマスコンを動かせない）
 $('standHere').onclick = () => { listenerX = st.x; };
@@ -2544,12 +3169,12 @@ MIX.forEach(([k, label]) => {
   l.querySelector('input').oninput = e => { lev[k] = +e.target.value; applyLev(); }; l.querySelector('input').onchange = saveSet; $('mix').appendChild(l);
 });
 syncSetUI();
-$('mixReset').onclick = () => { Object.assign(mute, MUTE0); for (const g in GROUPS) if (!(g in MUTE0)) mute[g] = false; MIX.forEach(([k, , def]) => lev[k] = def); syncSetUI.joint = true; syncSetUI(); applyLev(); saveSet(); };
+$('mixReset').onclick = () => { Object.assign(mute, MUTE0); for (const g in GROUPS) if (!(g in MUTE0)) mute[g] = false; MIX.forEach(([k, , def]) => lev[k] = def); syncSetUI.joint = false; syncSetUI(); applyLev(); saveSet(); };
 $('startBtn').onclick = async () => {
   if (eng.ctx && eng.ctx.state === 'running') { await eng.ctx.suspend(); $('startBtn').textContent = '▶ 音を出す'; $('startBtn').classList.remove('running'); return; }
   await startAudio(); const r = eng.ctx.state === 'running'; $('startBtn').textContent = r ? '■ 消音' : '▶ 音を出す'; $('startBtn').classList.toggle('running', r);   // iPhone は resume しても interrupted のまま返ることがある
 };
-$('demoBtn').onclick = () => { if (demo) return stopDemo(); demo = { ph: 0, t: 0 }; $('demoBtn').classList.add('on'); if (!eng.ready) $('startBtn').click(); };
+$('demoBtn').onclick = () => { if (demo) return stopDemo(); demo = { ph: 0, t: 0 }; $('demoBtn').classList.add('on'); if (!eng.ctx) $('startBtn').click();   /* 準備中（ctx あり・ready 前）にもう一度押すと消音になるので ctx で見る */ };
 let recorder = null;
 $('recBtn').onclick = () => {
   if (!eng.ready) return;
@@ -2571,6 +3196,7 @@ $('jsonLoad').onclick = () => {
       p.segs = o.segs.map(s => Object.assign({}, s)).sort((a, b) => a.f - b.f); p.segs[0].f = 0;
       p.bsegs = Array.isArray(o.bsegs) && o.bsegs.length ? o.bsegs.map(s => Object.assign({}, s)).sort((a, b) => a.f - b.f) : undefined;
     }
+    VEH.motSpec(p);   // 電動機の線の表がおかしければここで止める（音を出していないときも）
     const prev = presetKey, txt = $('json').value; try { selectPreset('custom', p); } catch (e) { selectPreset(prev); $('json').value = txt; throw e; }   // 貼った JSON は消さない   // 途中で失敗したら前の形式に戻す
     PRESETS.custom = p; $('jsonMsg').textContent = '読み込みました';   // 読めなかった形式は一覧に残さない
   } catch (e) { $('jsonMsg').textContent = 'エラー: ' + e.message; }
@@ -2597,6 +3223,60 @@ addEventListener('keydown', e => {
   e.preventDefault();
 });
 
+// [app/mascon.js] 瑞起（ZUIKI）ワンハンドルマスコンの入力（Gamepad API）。MASCON は DOM を使わない判定だけ（検証/test_dsp.js の T44 が直接読む）、pollMascon が画面とつなぐ（loop.js の tick から20msごと）
+/* ---------- 判定 ----------
+   軸1（左スティックの上下）に段ごとの決まった値が出る（途中の値は出ない）。値は masucon アプリの実測（33dd:0002）で、軸値 = バイト値/127.5−1。
+   公開資料（traincontrollerdb.marcriera.cat の ZKNS-001。B8=5, B7=19, P1=159 …）とは少し違うが、最も近い段を選べばどちらも同じ段になる。
+   このアプリの常用ブレーキは B7 までなので、マスコンの B8 は B7（常用最大）として扱う。 */
+const MASCON = {
+  TABLE: [0, 8, 21, 34, 47, 60, 73, 86, 99, 128, 153, 179, 204, 230, 255].map(b => b / 127.5 - 1),   // 非常, B8…B1, N, P1…P5
+  LABEL: ['非常', 'B8', 'B7', 'B6', 'B5', 'B4', 'B3', 'B2', 'B1', 'N', 'P1', 'P2', 'P3', 'P4', 'P5'],
+  NOTCH: [-8, -7, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5],
+  is: id => /zuiki|mascon|one.?handle|33dd|0f0d.{1,12}00c1/i.test(id || ''),   // 0f0d は HORI 全般の番号なので製品番号まで見る
+  pos(gp) { const v = gp.axes[1], T = MASCON.TABLE; if (typeof v !== 'number' || !isFinite(v)) return -1; let b = 0; for (let i = 1; i < T.length; i++) if (Math.abs(v - T[i]) < Math.abs(v - T[b])) b = i; return b; },
+  // ボタン番号→名前。ブラウザが標準配列に直したとき（mapping='standard'）と、機器の番号のままのときで ABXY の並びが違う。ZL は非常の位置でも押された扱いになるので使わない
+  btn: (gp, i) => (gp.mapping === 'standard' ? ['B', 'A', 'Y', 'X'] : ['Y', 'B', 'A', 'X'])[i] || { 4: 'L', 5: 'R', 8: '-', 9: '+' }[i] || '',
+  newState: () => ({ on: false, armed: false, i: -1, btn: [] }),
+  /* 1回分の読み取り。返り値: gp=使うマスコン（無ければ null）, first=move が最初に読めた位置（まだ動かしていない）, on=今つながった, lost=今抜けた, move=段が変わった（値は NOTCH）, press=今押されたボタン名
+     最初に見つけた時は今の位置を、その後は動かした時だけ move を返すので、つないだままでもキーボードや自動運転デモが使える。つないだ時に力行に入っていたら、一度 N かブレーキへ戻すまで受け付けない（急に走り出さない）。
+     軸がちょうど 0 なのは、機器の報告がまだ届いていない初期値（N は 128/127.5−1=0.0039）。N と取り違えないよう、受け付け前の 0 は読まない（実機の Chrome で確認: 使わない軸も 0.0039、B8=バイト値5、mapping は空、ボタン14個。2026-12-24） */
+  step(m, pads) {
+    const gp = Array.from(pads || []).find(g => g && g.connected !== false && MASCON.is(g.id)) || null, r = { gp, first: false, lost: false, move: null, press: [] };
+    if (!gp) { if (m.on) { r.lost = true; r.was = m.armed && m.i >= 0 ? MASCON.NOTCH[m.i] : null; Object.assign(m, MASCON.newState()); } return r; }
+    r.on = !m.on; m.on = true;
+    const i = !m.armed && gp.axes[1] === 0 ? -1 : MASCON.pos(gp);
+    if (i >= 0) { const n = MASCON.NOTCH[i], i0 = m.i; if (n <= 0 && !m.armed) { m.armed = true; r.move = n; r.first = i0 < 0; } else if (m.armed && i !== i0) r.move = n; m.i = i; }
+    const b = gp.buttons.map(x => !!(x && x.pressed)); b.forEach((v, k) => { if (v && !m.btn[k]) { const s = MASCON.btn(gp, k); if (s) r.press.push(s); } }); m.btn = b;
+    return r;
+  },
+};
+
+/* ---------- 画面とのつなぎ ---------- */
+const mcn = MASCON.newState(); let mcnTxt = '', mcnNote = '', mcnT = 0;
+function masconSay(s) { mcnNote = s; mcnT = performance.now() + 4000; }
+function masconStart(id) {   // 音はページを一度も触っていないとブラウザに止められる（ボタンが「触った」に数えられないブラウザもある）
+  if (!eng.ctx && navigator.userActivation && !navigator.userActivation.hasBeenActive) return masconSay('最初の1回だけ画面をクリックしてください');
+  $(id).click();
+}
+const MCN_BTN = {
+  '+': () => masconStart('startBtn'), '-': () => { const d = demo; masconStart('demoBtn'); if (d && !demo && mcn.armed) setNotch(MASCON.NOTCH[mcn.i]); },   // デモを止めたらハンドルの位置に合わせる（デモの入れた力行を残さない）
+ 
+  L: () => { presetStep(-1); if (pkOpen()) pkShow(false); }, R: () => { presetStep(1); if (pkOpen()) pkShow(false); },
+  A: () => $('cpBtn').click(), B: () => { if (preset.blower) $('blwBtn').click(); },
+  X: () => { const s = $('posSel'); s.selectedIndex = (s.selectedIndex + 1) % s.options.length; s.onchange({ target: s }); masconSay(s.options[s.selectedIndex].text); },
+  Y: () => { toggleGroup('brake'); masconSay('ブレーキ音 ' + (mute.brake ? 'OFF' : 'ON')); },
+};
+function pollMascon() {
+  let pads = []; try { pads = navigator.getGamepads ? navigator.getGamepads() : []; } catch (e) { }   // iframe などで禁止されていると例外
+  const r = MASCON.step(mcn, pads);
+  if (r.on) mcnT = 0;   // 「外れました」を消して、今の状態を出す
+  if (r.lost) { if (r.was > 0 && !demo && st.notch === r.was) setNotch(0); masconSay('マスコンが外れました'); }   // 抜けたとき力行のまま走り続けない。ブレーキはそのまま
+  if (r.move !== null && !(r.first && demo && r.move !== -8)) {   // デモ中に見つかっただけでは止めない。非常に入れて見つかったとき（使い始めの案内どおり）は止める
+    stopDemo(); setNotch(r.move); }
+  r.press.forEach(k => MCN_BTN[k]());
+  const s = performance.now() < mcnT ? mcnNote : !r.gp ? '' : !mcn.armed ? (mcn.i < 0 ? 'マスコン: 値を読めません' : 'マスコン: 一度 N に戻してください') : `マスコン ${MASCON.LABEL[mcn.i]}`;
+  if (s !== mcnTxt) { mcnTxt = s; $('mcn').textContent = s; $('mcn').hidden = !s; }
+}
 // [app/draw.js] 描画: 変調パターン図・速度計・スペクトログラム・状態表示（読み取りだけで状態は変えない）
 /* ---------- 描画 ---------- */
 const MODE_COL = { a: '#4fc3f7', s: '#ffb74d', w3: '#ba68c8', '1p': '#ef5350', ser: '#81c784', par: '#ffb74d', wf: '#ba68c8', rg: '#ef5350' };
@@ -2635,6 +3315,7 @@ MODE_COL.ch = '#4fc3f7'; MODE_COL.rgR = '#f06292'; MODE_COL.sp = '#4fc3f7'; MODE
 /* ブロアーの状態: 回転比 r と入/切 */
 function blowerTxt(b) {
   const one = (on, r) => on ? (r < 0.97 ? `起動中 ${Math.round(r * 100)}%` : '運転') : (r > 0.02 ? `停止中 ${Math.round(r * 100)}%` : '停止');
+  if (b.kind === 'eh200') return b.on0 ? (Math.min(b.r0, b.r1, b.r2) < 0.97 ? `起動中 ${[b.r0, b.r1, b.r2].map(r => Math.round(r * 100)).join('/')}%` : '運転') : one(0, Math.max(b.r0, b.r1, b.r2));
   return b.kind === '1000' ? `電動機用 ${one(b.on0, b.r0)} / 抵抗器用 ${one(b.on1, b.r1)}` : one(b.on0, b.r0);
 }
 /* 直流機のパターン図: 直列/並列/弱め界磁の帯＋段の目盛り、回生15段の帯 */
@@ -2711,7 +3392,7 @@ function drawPattern() {
       const lbl = s.m === 'a' ? `非同期 ${fcTxt}` : modeLabel(s);
       g.save(); g.beginPath(); g.rect(x0, y, x1 - x0, h); g.clip(); g.fillStyle = '#e6edf3'; g.fillText(lbl, x0 + 8, y + h / 2); g.restore();
     });
-    g.font = '15px sans-serif'; g.fillStyle = '#0e1116cc'; g.fillRect(W - 52, y + 2, 48, 22); g.fillStyle = row.key === 'segs' ? '#ffb74d' : '#ef5350'; g.fillText(row.tag, W - 46, y + 13);
+    g.font = '15px sans-serif'; g.fillStyle = '#0e1116cc'; g.fillRect(W - 52, y + 2, 48, 22); g.fillStyle = row.key === 'segs' ? '#ffb74d' : '#ef5350'; g.fillText(row.key === 'bsegs' && preset.elecBrake || row.tag, W - 46, y + 13);
   });
   g.fillStyle = '#8b98a8'; g.font = '16px sans-serif';
   for (let v = 0; v <= preset.vmax; v += 10) { const x = VEH.rotorHz(preset, v) / fm * W; g.fillRect(x, 112, 1, 6); if (v % 20 === 0) g.fillText(v + 'km/h', x + 3, 132); }
@@ -2774,7 +3455,7 @@ function drawReadout() {
   $('modeBadge').style.color = on ? MODE_COL[s.m] : '#8b98a8';
   $('r_f1').innerHTML = `${(on ? inf.f1 : 0).toFixed(1)}<i>Hz</i>`;
   $('r_fc').innerHTML = on ? (s.m === 'a' ? `${Math.round(inf.fc)}<i>Hz</i>` : s.m === '1p' ? `—<i>1P</i>` : `${Math.round(inf.f1 * (s.n || 3))}<i>Hz(${s.n || 3}×f1)</i>`) : '—<i>Hz</i>';
-  $('r_m').textContent = on ? Math.min(1.27, inf.am).toFixed(2) : '0.00';
+  $('r_m').textContent = (on ? Math.min(1.27, inf.am).toFixed(2) : '0.00') + (inf.blw ? `　送風機 ${blowerTxt(inf.blw)}` : ''); $('r_m').style.fontSize = inf.blw ? '15px' : '';
   }
   $('r_tq').innerHTML = `${Math.round(st.torq * 100)}<i>%</i>`;
   const rps = VEH.motorRps(preset, st.kmh);
@@ -2783,7 +3464,7 @@ function drawReadout() {
   $('r_acc').innerHTML = `${st.acc.toFixed(1)}<i>km/h/s</i>`;
   $('r_bc').innerHTML = `${Math.round(st.bc * 440)}<i>kPa</i>`;
   $('r_cp').textContent = `${st.cpOn ? '運転中' : '停止'}（元空気だめ ${Math.round(st.mr * 880)}kPa）`;
-  $('r_st').textContent = st.notch === -8 ? '非常ブレーキ' : st.torq > 0.003 ? '力行' : st.torq < -0.003 ? (inf.dc && (inf.dc.loco || inf.dc.res) ? '発電ブレーキ' : '回生ブレーキ') + (st.airB > 0.3 ? '＋空気' : '') : st.notch < 0 ? (st.kmh > 0 ? (inf.dc && (inf.dc.loco || inf.dc.res) ? '空気ブレーキ（発電失効）' : '空気ブレーキ（回生失効）') : '停車') : st.kmh > 0 ? (inf.dc ? '惰行（主回路開放）' : '惰行（ゲートオフ）') : '停車';
+  $('r_st').textContent = st.notch === -8 ? '非常ブレーキ' : st.torq > 0.003 ? '力行' : st.torq < -0.003 ? (preset.elecBrake === '発電' || inf.dc && (inf.dc.loco || inf.dc.res) ? '発電ブレーキ' : '回生ブレーキ') + (st.airB > 0.3 ? '＋空気' : '') : st.notch < 0 ? (st.kmh > 0 ? (preset.elecBrake === '発電' || inf.dc && (inf.dc.loco || inf.dc.res) ? '空気ブレーキ（発電失効）' : '空気ブレーキ（回生失効）') : '停車') : st.kmh > 0 ? (inf.dc ? '惰行（主回路開放）' : '惰行（ゲートオフ）') : '停車';
 }
 // [app/boot.js] 起動: 描画ループを回し、最初の形式（URL の #キー → 前回 → E233系）を選ぶ。必ず最後に連結する
 let lastFrame = 0;
