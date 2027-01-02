@@ -24,19 +24,23 @@ button.on{background:#0d3b52;border-color:var(--acc)}
 main{flex:1;min-height:0;display:grid;gap:8px;padding:8px 12px;grid-template-columns:clamp(200px,22vw,290px) 72px minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
 .col{display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0}.col>.card{flex:none}.col>.c-ro,.col>.c-spec{flex:1 1 0}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px;min-width:0;min-height:0}
-#gauge{width:100%;height:auto;max-height:34vh;object-fit:contain;display:block}
+/* 運転台の見た目: 国鉄グリーンの計器盤、黒い角型の計器（中身は draw.js の drawDial）、段の表示は枠に並んだ表示灯 */
+.c-gauge,.c-ro,.c-notch{background:radial-gradient(120% 90% at 50% 0,#4a6b61,#35534b 55%,#243b35);border:2px solid #0a0f0d;box-shadow:inset 0 1px 0 #ffffff26,inset 0 -10px 24px #0006}
+/* --g = 計器2つの高さの合計。下の数値欄が隠れないよう、画面の高さから欄とヘッダーの分を引いた残りまでにする */
+.c-gauge{--g:min(53vh,454px,100vh - 342px)}
+#gauge,#press{display:block;width:100%;height:calc(var(--g)*.58);filter:drop-shadow(0 3px 4px #0009)}#press{height:calc(var(--g)*.42);margin-top:6px}
 .c-notch{display:flex;flex-direction:column}
-.notch{flex:1;min-height:0;display:flex;flex-direction:column;gap:3px;touch-action:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}   /* 指でなぞって段を変えるので、この列ではスクロール・長押しメニューを止める */
-.notch div{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;border-radius:5px;background:var(--panel2);color:var(--sub);cursor:pointer;font-weight:600;font-size:13px;line-height:1;user-select:none}
-.notch div.p.cur{background:var(--pw);color:#000}
-.notch div.n.cur{background:#90a4ae;color:#000}
-.notch div.b.cur{background:var(--br);color:#fff}
-.notch div.eb.cur{background:#b71c1c;color:#fff}
-#mcn{margin-top:6px;text-align:center;font-size:11px;color:var(--sub);line-height:1.4}
+.notch{flex:1;min-height:0;display:flex;flex-direction:column;gap:3px;padding:5px;border-radius:7px;background:linear-gradient(#2c2c2c,#0b0b0b);border:1px solid #000;box-shadow:0 3px 5px #0009,inset 0 1px 0 #ffffff24;touch-action:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}   /* 指でなぞって段を変えるので、この列ではスクロール・長押しメニューを止める */
+.notch div{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;border-radius:3px;background:linear-gradient(#0c100b,#1a2018);color:#7f8a74;border:1px solid #000;box-shadow:inset 0 2px 4px #000c;cursor:pointer;font-family:Arial,sans-serif;font-weight:700;font-size:13px;line-height:1;user-select:none}
+.notch div.p.cur{background:radial-gradient(#fff3c4,#ffc04d 55%,#e58a12);color:#2a1600;box-shadow:0 0 12px #ffae3ba0}
+.notch div.n.cur{background:radial-gradient(#eaffdf,#8fe07a 55%,#4caf3c);color:#0c2206;box-shadow:0 0 12px #7ddc6a90}
+.notch div.b.cur{background:radial-gradient(#ffd9c9,#ff7a5c 50%,#d93a26);color:#300500;box-shadow:0 0 12px #ff6a50a0}
+.notch div.eb.cur{background:radial-gradient(#ff8a7a,#e01f1f 55%,#a30d0d);color:#fff;box-shadow:0 0 14px #ff3030c0}
+#mcn{margin-top:6px;text-align:center;font-size:11px;color:#dfe8dc;line-height:1.4}
 .ro{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .c-ro{align-content:start;overflow:hidden auto}
 .ro .big{grid-column:1/-1}
-.ro .v{background:var(--panel2);border-radius:6px;padding:5px 9px;min-width:0}
+.ro .v{background:linear-gradient(#080b09,#131814);border:1px solid #000;box-shadow:inset 0 2px 5px #000,0 1px 0 #ffffff1f;border-radius:4px;padding:5px 9px;min-width:0}
 .ro .v small{display:block;color:var(--sub);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ro .v b{display:block;font-size:18px;line-height:1.3;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ro .v b.txt{font-size:14px}
@@ -104,11 +108,13 @@ details summary{cursor:pointer;font-size:13px;font-weight:600}
 .pk-b.gto{color:#ffb74d}.pk-b.igbt{color:#4fc3f7}.pk-b.sic{color:#81c784}.pk-b.dc{color:#ce93d8}.pk-b.etc{color:var(--sub)}
 .pk-none{padding:18px 14px;color:var(--sub)}
 .pk-foot{border-top:1px solid var(--line);padding:6px 12px;color:var(--sub);font-size:11px}
-@media (max-width:1000px) and (min-width:601px){header{flex-wrap:wrap}header .sp{display:none}#presetBox{flex:1 1 300px}#presetBtn{width:auto;flex:1}#banSel{width:auto;flex:1 1 160px}}
-@media (min-width:601px) and (max-height:620px){#pattern{height:84px}.ro{gap:4px}.ro .v{padding:3px 8px}.ro .v b{font-size:15px}.card{padding:6px}main{gap:6px;padding:6px 10px}}
+@media (max-width:1000px) and (min-width:601px){header{flex-wrap:wrap}header .sp{display:none}#presetBox{flex:1 1 300px}#presetBtn{width:auto;flex:1}#banSel{width:auto;flex:1 1 160px}.c-gauge{--g:min(53vh,454px,100vh - 387px)}}
+@media (min-width:601px) and (max-height:620px){#pattern{height:84px}.ro{gap:4px}.ro .v{padding:3px 8px}.ro .v b{font-size:15px}.c-gauge{--g:min(50vh,100vh - 293px)}.card{padding:6px}main{gap:6px;padding:6px 10px}}
+@media (min-width:601px) and (max-width:1000px) and (max-height:620px){main{grid-template-columns:225px 72px minmax(0,1fr)}.c-gauge{--g:min(50vh,100vh - 335px)}}
+@media (min-width:601px) and (max-height:560px){.c-gauge{display:flex;align-items:center;gap:3px}#gauge,#press{flex:1 1 0;min-width:0;height:104px;margin:0}}   /* 低い画面: 縦に積むと圧力計が読めない大きさになるので横に並べる */
 @media (min-width:601px) and (max-height:460px){   /* スマホの横向き */
 header{flex-wrap:nowrap;padding:4px 8px;gap:5px}button,select{padding:4px 8px;font-size:12px}#presetBox{flex:1 1 220px}#banSel,#posSel{flex:1 1 100px;width:0}#presetSub{display:none}
-main{gap:5px;padding:5px 8px;grid-template-columns:190px 56px minmax(0,1fr)}.col{gap:5px}.card{padding:4px}#gauge{max-height:112px}#pattern{height:66px}
+main{gap:5px;padding:5px 8px;grid-template-columns:220px 56px minmax(0,1fr)}.col{gap:5px}.card{padding:4px}.notch{padding:3px}#pattern{height:66px}
 .notch{gap:2px}.notch div{font-size:11px}#mcn{display:none}.ro .v{padding:1px 7px}.ro .v small{font-size:10px}.ro .v b,.ro .v b.txt{font-size:12px}.c-ro .big{grid-column:auto}.c-ro .v:last-child{order:-1}.c-ro .v:first-child{order:-2}.c-tg{flex-wrap:nowrap;overflow-x:auto}.tg{flex:none;padding:2px 10px}
 #spec{left:4px;top:4px;width:calc(100% - 8px);height:calc(100% - 8px)}}
 @media (max-width:600px){
@@ -119,11 +125,13 @@ header{flex-wrap:wrap;gap:6px;padding:6px 8px}header .sp{display:none}
 .pk-i{grid-template-columns:minmax(0,1fr) auto;row-gap:2px;padding:10px 14px}.pk-s{grid-column:1/-1;grid-row:2}.pk-foot{display:none}
 main{grid-template-columns:minmax(0,1fr) 64px;grid-template-rows:auto auto auto minmax(70px,1fr) auto;gap:6px;padding:6px 8px;grid-template-areas:"gauge notch" "ro notch" "pat pat" "spec spec" "tg tg"}
 .col{display:contents}.c-gauge{grid-area:gauge}.c-notch{grid-area:notch}.c-ro{grid-area:ro}.c-pat{grid-area:pat}.c-spec{grid-area:spec}.c-tg{grid-area:tg}
-.card{padding:6px}.c-notch{min-height:min-content}.notch{min-height:228px;flex:1 0 228px;gap:2px}.notch div{font-size:12px}.ro{gap:4px}.ro .v{padding:3px 8px}.ro .v b{font-size:15px}#gauge{max-height:20vh}#pattern{height:84px}.c-ro{overflow:hidden}.c-ro .big{grid-column:auto}.c-ro .v:last-child{order:-1}.c-ro .v:first-child{order:-2}.ro .v b.txt{font-size:13px}
+.card{padding:6px}.c-notch{min-height:min-content}.notch{min-height:228px;flex:1 0 228px;gap:2px}.notch div{font-size:12px}.ro{gap:4px}.ro .v{padding:3px 8px}.ro .v b{font-size:15px}.c-gauge{--g:min(33vh,100vh - 568px)}#press{margin-top:3px}.notch{padding:3px}#pattern{height:84px}.c-ro{overflow:hidden}.c-ro .big{grid-column:auto}.c-ro .v:last-child{order:-1}.c-ro .v:first-child{order:-2}.ro .v b.txt{font-size:13px}
 .c-tg{flex-wrap:nowrap;overflow-x:auto}.tg{flex:none}
 #spec{left:6px;top:6px;width:calc(100% - 12px);height:calc(100% - 12px)}
 }
-@media (max-width:600px) and (max-height:640px){#gauge{max-height:15vh}.c-pat{display:none}main{grid-template-rows:auto auto minmax(44px,1fr) auto;grid-template-areas:"gauge notch" "ro notch" "spec spec" "tg tg"}}   /* 背の低いスマホ: マスコンの全段を優先し、変調図は隠す */
+@media (max-width:600px) and (max-height:820px){.c-gauge{display:flex;align-items:center}#gauge,#press{flex:1 1 0;min-width:0;height:17vh;margin:0}main{grid-template-rows:auto auto auto minmax(44px,1fr) auto}}   /* 縦が足りないスマホ: 計器を横に並べる */
+@media (max-width:600px) and (min-height:760px) and (max-height:820px){.notch{min-height:340px}}   /* 余る高さは段の列へ */
+@media (max-width:600px) and (max-height:640px){.c-pat{display:none}main{grid-template-rows:auto auto minmax(44px,1fr) auto;grid-template-areas:"gauge notch" "ro notch" "spec spec" "tg tg"}}   /* 背の低いスマホ: マスコンの全段を優先し、変調図は隠す */
 </style>
 </head>
 <body>
@@ -156,13 +164,13 @@ main{grid-template-columns:minmax(0,1fr) 64px;grid-template-rows:auto auto auto 
 </header>
 <main>
   <div class="col">
-  <div class="card c-gauge"><canvas id="gauge" width="560" height="460"></canvas></div>
+  <div class="card c-gauge"><canvas id="gauge" width="240" height="240" role="img" aria-label="速度計"></canvas><canvas id="press" width="240" height="240" role="img" aria-label="圧力計。黒い針はブレーキシリンダ（BC）圧、赤い針は元空気だめ圧"></canvas></div>
   <div class="card c-ro ro">
     <div class="v big"><small>変調モード</small><b id="modeBadge">停止</b></div>
     <div class="v"><small>インバータ周波数 f1</small><b id="r_f1">0.0<i>Hz</i></b></div>
     <div class="v"><small>キャリア周波数</small><b id="r_fc">—<i>Hz</i></b></div>
+    <div class="v"><small>速度</small><b id="r_v">0<i>km/h</i></b></div>
     <div class="v"><small>加速度</small><b id="r_acc">0.0<i>km/h/s</i></b></div>
-    <div class="v"><small>BC圧</small><b id="r_bc">0<i>kPa</i></b></div>
     <div class="v big"><small>状態</small><b id="r_st" class="txt">惰行</b></div>
   </div>
   </div>
@@ -207,7 +215,7 @@ main{grid-template-columns:minmax(0,1fr) 64px;grid-template-rows:auto auto auto 
       <div class="v big"><small>空気圧縮機</small><b id="r_cp" class="txt">停止</b></div>
     </div></section>
     <details><summary>操作（キー・マスコン）</summary>
-      <p><span class="kbd">↑</span> 力行側 <span class="kbd">↓</span> ブレーキ側 <span class="kbd">N</span>/<span class="kbd">Space</span> 惰行 <span class="kbd">E</span> 非常 <span class="kbd">D</span> 自動運転 <span class="kbd">F</span> 形式を選ぶ <span class="kbd">[</span>/<span class="kbd">]</span> 前・次の形式 <span class="kbd">Shift</span>＋<span class="kbd">[</span>/<span class="kbd">]</span> 前・次の番台 <span class="kbd">1</span>〜<span class="kbd">7</span> 音のON/OFF <span class="kbd">S</span> 設定 <span class="kbd">B</span> ブロアー入/切（機関車） <span class="kbd">C</span> 空気圧縮機を起動（試聴）</p>
+      <p><span class="kbd">↑</span> ブレーキ側 <span class="kbd">↓</span> 力行側 <span class="kbd">N</span>/<span class="kbd">Space</span> 惰行 <span class="kbd">E</span> 非常 <span class="kbd">D</span> 自動運転 <span class="kbd">F</span> 形式を選ぶ <span class="kbd">[</span>/<span class="kbd">]</span> 前・次の形式 <span class="kbd">Shift</span>＋<span class="kbd">[</span>/<span class="kbd">]</span> 前・次の番台 <span class="kbd">1</span>〜<span class="kbd">7</span> 音のON/OFF <span class="kbd">S</span> 設定 <span class="kbd">B</span> ブロアー入/切（機関車） <span class="kbd">C</span> 空気圧縮機を起動（試聴）</p>
       <p>瑞起マスコン: USB でつなぎ、ハンドルを一度「非常」に入れる（かボタンを押す）と使えます（音は最初の1回だけ画面をクリックしてから）。力行でつないだときは一度 N に戻すまで動きません。B8 は B7 と同じ。<span class="kbd">＋</span> 音を出す／消音 <span class="kbd">－</span> 自動運転 <span class="kbd">L</span>/<span class="kbd">R</span> 形式 <span class="kbd">X</span> 聴取位置 <span class="kbd">Y</span> ブレーキ音 <span class="kbd">A</span> 空気圧縮機 <span class="kbd">B</span> ブロアー（機関車）</p>
     </details>
     <details><summary>形式データ（JSON）の編集・読込</summary>
@@ -1627,12 +1635,12 @@ const PRESETS = {
     bconf: '中(rnd60・低速端400Hzは推定)', bnote: '減速時は全域ユニポーラ(ダイポーラにならない)[B]。1P→3Pは64〜70Hzでばらつく。169Hz域は500番台の特徴なので0番台からは外した',
     conf: '中〜高(低速端0〜2Hzの197Hz一定は推定)', src: '[A][B] vvvfdb.stars.ne.jp/vvvf_data/jre.html',
     note: '低速は名鑑「非同期(ダイポーラ・2*Fc成分強調タイプ)」→ dp2 で 2fc が主。11Hzからユニポーラ3レベル。名鑑では49.5Hzで3Pのパルス形が変わる（本モデルは1種で近似）' },
-  e231k: { name: 'E231系近郊 (日立IGBT「墜落」)', maker: '日立', device: 'IGBT', lv: 2, gear: [14, 99], wheel: 0.82, accel: 2.5, vmax: 120, decel: 4.2, fade: 7,
+  e231k: { name: 'E231系近郊 (日立IGBT「墜落」)', maker: '日立', device: 'IGBT', lv: 2, gear: [14, 99], wheel: 0.82, accel: 2.3, vmax: 120, decel: 4.2, fade: 7,
     segs: [{ f: 0, m: 'a', fc: 1045 }, { f: 23, m: 'a', fc: [1045, 710] }, { f: 49, m: 'a', fc: [710, 1750] }, { f: 60, m: 'w3' }, { f: 67, m: '1p' }],
     modes: [[760, 10, 1], [1250, 7, 0.6], [1900, 11, 0.5], [3200, 12, 0.3], [4600, 5, 0.18]],
     bsegs: [{ f: 0, m: 'a', fc: 1045 }, { f: 29, m: 'a', fc: [1045, 700] }, { f: 56, m: 'a', fc: [700, 1600] }, { f: 67, m: 'w3' }, { f: 73, m: '1p' }],
     bconf: '中〜高', bnote: '構造は力行と同じ。各切替点が6〜7Hz高く、急上昇の上限1600Hz[A]',
-    conf: '高', src: '[A][B]', note: '1045Hz→710Hzへ下降してから1750Hzへ急上昇' },
+    conf: '高', src: '[A][B]', note: '1045Hz→710Hzへ下降してから1750Hzへ急上昇。近郊タイプの起動加速度は2.3km/h/s[W]' },
   e235: { name: 'E235系 (三菱フルSiC)', maker: '三菱', device: 'SiC', lv: 2, gear: [14, 99], wheel: 0.82, accel: 3.0, vmax: 120, decel: 4.2, fade: 0, pureElec: 1, fB: 74,
     mgLines: [[2348, 0.0095], [2416, 0.011]],   // 2026-11-04 停車中の補機の線: 客室録音[C] QKtMpbVcnRc・BMgU-MiT0DY の両方に 2348Hz（+6.8〜9.4dB）、QKtM は 2416Hz +9.2dB も。録音[C]の停車中の線、発生源は推定（SIV・空調のインバータなど）。振幅は 2026-11-04 に×0.8（環境音の経路を ch3 に戻した分の補正。この日に足した線だけ）
     gearLv: 0.4,   // 2026-11-04 歯車音の量（既定1）: 客室録音 QKtMpbVcnRc・BMgU-MiT0DY で歯車の線は 2f1 の −14.2dB(41%)、アプリ −5.8dB(88%)[C]。録音のばらつきがあるので差の約8割だけ下げた
@@ -1747,7 +1755,7 @@ const PRESETS = {
     bconf: '中', bnote: '回生の非同期はキャリアが変調率に比例して約900→200Hzへ下がる[B]。切替 51Hz は[Y4]の読取り。1P→9P の62Hzは 12f1・18f1 の線が現れる所（±3Hz）',
     conf: '高(歯車比16:97・日立2レベルIGBT・1C4M・起動加速度2.5・減速度4.2・最高130km/hは[W]) / 中(切替点・スロット42・極数4は録音の読取り。力行の1Pへの56Hzは 12f1・18f1 の線が消える 52〜57Hz から・精度は低い) / 推定(車輪径・客室以外の 6f1 の強さ)',
     src: '[B] vvvfdb.stars.ne.jp/analysis/hitachi.html（H2I-3 非同期-9P-1P）, vvvf_data/jre.html（E233系3000番台の項の比較） [W] ja.wikipedia JR東日本E531系電車 [Y4]YouTube rcW3CEoAa3U（0番台K403 快速 上野→勝田、客室。音声は保存せず）',
-    note: '525Hz一定→f1 20Hzから940Hzへ上昇→9P(45.8Hz・約33km/h)→1P(約56Hz・約41km/h)。E233系3000番台と違い広域3Pを作らず、9Pの過変調のまま1Pに移る[B]。[Y4]の2回の発車で、9Pの境目はどちらも約45.8Hz' },
+    note: '525Hz一定→f1 20Hzから940Hzへ上昇→9P(45.8Hz・約33km/h)→1P(約56Hz・約41km/h)。E233系3000番台と違い広域3Pを作らず、9Pの過変調のまま1Pに移る[B]。[Y4]の2回の発車で、9Pの境目はどちらも約45.8Hz。2020〜2023年度の機器更新[W]は同じ型の新品への交換で音は変わらないとされ（個人ブログ tetsutoo1-blog.com 2022-12-04）、更新後のK411編成の録音（YouTube 5XWpniYkGkI、2024年）でも 2fc が 1050Hz で始まり約1850Hz まで上がって同期に入る（確かめたのは力行の非同期だけ）。このため更新前後を分けていない。3000番台は主変換装置 CI13A・主電動機 MT75A[W]で、音は0番台と同じと推定（録音は未確認）' },
   e131: { name: 'E131系 (日立ハイブリッドSiC)', maker: '日立', device: 'ハイブリッドSiC', lv: 2, ctrl: '1C2M', gear: [14, 99], wheel: 0.86, accel: 2.5, vmax: 110, decel: 4.2, fade: 3,
     slots: 58, slotLv: 0.12, slotSb: 0.2, slotK: 50,   // 2026-11-03 実車録音[Y2][Y3]: 発車〜35km/h で 58fr の線が 2fc(1050Hz) の約−4dB と強い（既定 44・0.04 では −15dB）。両脇の 54fr・62fr(=Zr·fr∓2f1)は雑音並み → 側帯 0.5→0.2。
     // 50〜60km/h では周囲比 +3dB まで弱まる（低速は +7〜10dB）→ slotK 50rps: 30km/h まではほぼ平ら（−0.3dB）、60km/h で約 −4dB、fr=50rps(約69km/h)で −6dB（トルク低下などと合わせ 20→60km/h で約−8dB。録音の周囲比の低下は4〜6dB）
@@ -1932,9 +1940,9 @@ const PRESETS = {
     modes: [[740, 10, 1], [1200, 7, 0.6], [1850, 10, 0.5], [3100, 12, 0.3], [4500, 5, 0.18]],
     bsegs: [{ f: 0, m: 'a', fc: 1055 }, { f: 30.2, m: 's', n: 9 }, { f: 60, fRand: [57, 63], m: '1p' }],
     bconf: '中(9P→非同期30.2Hzは名鑑 / 1P→9Pの57〜63Hz・失効5km/hは推定)', bnote: '1P→9P→30.2Hzで非同期1055Hzへ。登場時は電気停止ブレーキなし(同じY2I-1Aの京成3000形前期の記述)なので低速で失効し空気へ[B]',
-    conf: '仕様は高(SC71・MT74 120kW・4M4T・起動加速度3.2) / 非同期1055Hz・非同期→9P 32.9Hz は名鑑 / 9P→1P・歯車比(0番台の14:85のまま)・最高速度・共振modes(同じ東洋IGBTの京急新1000形から流用)は推定', src: '[W] ja.wikipedia 国鉄205系電車 [B] vvvfdb.stars.ne.jp/analysis/toyo.html#Y2I-1A',
+    conf: '仕様は高(SC71・MT74 120kW・4M4T・起動加速度3.2) / 非同期1055Hz・非同期→9P 32.9Hz は名鑑（M35編成の客室録音でも 2fc 約2115Hz、9P へ約33Hz、回生の非同期へ約31Hz で一致） / 9P→1P・歯車比(0番台の14:85のまま)・最高速度・共振modes(同じ東洋IGBTの京急新1000形から流用)は推定', src: '[W] ja.wikipedia 国鉄205系電車 [B] vvvfdb.stars.ne.jp/analysis/toyo.html#Y2I-1A',
     note: '東洋電機SC71(2レベルIGBT)、主電動機MT74(誘導電動機120kW)。山手線などの0番台の電動車を改造し4M4Tで0番台(6M2T)並みの性能を出す。非同期1055Hz一定(ランダム変調なし)→32.9Hzで9P→1P。' +
-      '同じ Y2I-1A は京王1000系(機器更新で消滅)・京成3000形前期・京阪10000系など。武蔵野線では2020年に運用を終え、車両はインドネシアへ譲渡された' },
+      '同じ Y2I-1A は京王1000系(機器更新で消滅)・京成3000形前期・京阪10000系など。武蔵野線では2020年に運用を終え、車両はインドネシアへ譲渡された。205系で VVVF なのはこの5000番台だけ[W]' },
   /* ---- 103系（motor:'DC', dc.type:'res'）: 直巻電動機 MT55×8（1C8M）。抵抗制御 直列13→渡り→並列11→弱め界磁4段（CS20、計29段相当）、発電ブレーキ（VEH.stepRes）。
    *  直巻の磁束 g(x)=x(1+sat)/(x+sat)（機関車と同じ locoI で電流を解く）。vR=全界磁・全並列で電流1になる速度（抵抗が約30km/hで抜けるように決めた）。
    *  dc: ser/par=直列・並列の段数, wf=弱め界磁の界磁率β（4段）, wfP3=P3で使う弱め界磁の段, db/dbTop/dbSaw=発電ブレーキ（段数・上端速度・段内の電流の鋸歯）
@@ -2047,10 +2055,11 @@ const PRESETS = {
  *  BAN:  もとの形式の [系列名, 番台の名前]。画面はこの fam で束ね、2つ目の欄で番台を選ぶ
  *  vari: 派生 [キー, もと, 番台の名前, 表示名のかっこ内, 違うところ]。値を null にするともとの項目を消す
  *  決まり: 変調パターンの資料がある番台だけ切替点を変える。機器が同じで加減速だけ違う番台は note に「音の仕組みは同じ」と書く。資料が無くて分からない番台は作らない
- *  出典の記号は presets.js と同じ。[B読] = 2027-01-02 に名鑑の解析画像の f1 の線を画素で読んだ値（京成3700形更新車・阪急8300系で以前の読取り値と 1Hz 以内で一致。±3%ほど） [W]=ja.wikipedia 各形式の記事 */
+ *  出典の記号は presets.js と同じ。[B読] = 2027-01-02 に名鑑の解析画像の f1 の線を画素で読んだ値（京成3700形更新車・阪急8300系で以前の読取り値と 1Hz 以内で一致。±3%ほど） [W]=ja.wikipedia 各形式の記事
+ *  [Y5]〜[Y8] = 2027-01-02 に YouTube の客室録音から読んだ値（f1 は歯車の線から。音声は保存せず）。[Y5] kk3QjwVfRB8 E231系500番台 A508編成（更新後、阿佐ケ谷→中野） [Y6] B8rSuYMiAm0 E231系近郊形 U588編成（更新後） [Y7] 5XWpniYkGkI モハE531-1011（更新後のK411編成、2024年） [Y8] bgkl_a6ikms 205系5000番台 M35編成。[Y9] は出典（動画の説明文のみ。音は測っていない）: BhZ_rShDmn0 E231系800番台 K3編成（更新後） */
 const BAN = {
-  e233: ['E233系', '0番台'], e231: ['E231系', '0番台（未更新）'], e231k: ['E231系', '近郊形（未更新）'], e233k: ['E233系', '3000番台'], e235: ['E235系', '0番台'], e531: ['E531系', '0・3000番台'],
-  e131: ['E131系', '0・500・600番台'], jre209: ['209系', '0・500番台'], jnr205: ['205系', '0番台'], jre205_5000: ['205系', '5000番台'], jnr211: ['211系', '0〜3000番台'], jnr201: ['201系', '6M4T（10両）'], jnr103: ['103系', '0番台'],
+  e233: ['E233系', '0番台'], e231: ['E231系', '0番台（未更新）'], e231k: ['E231系', '近郊形（未更新）'], e233k: ['E233系', '3000番台'], e235: ['E235系', '0番台'], e531: ['E531系', '0・3000番台（更新前後）'],
+  e131: ['E131系', '0・500・600番台'], jre209: ['209系', '0・500番台'], jnr205: ['205系', '0番台'], jre205_5000: ['205系', '5000番台（VVVF）'], jnr211: ['211系', '0〜3000番台'], jnr201: ['201系', '6M4T（10両）'], jnr103: ['103系', '0番台'],
   tokyu9000: ['東急9000系', '9001F'], tokyu5000: ['東急5000系列', '5000系・初期の5050系'], tokyu2020: ['東急2020系', '2020・3020・6020系'], keio8000: ['京王8000系', '未更新車'], keikyu: ['京急2100形', '登場時'],
   keikyu1000t: ['京急新1000形', '4・6両（東洋IGBT）'], keisei3700: ['京成3700形', 'ソフト更新車'], hankyu8300: ['阪急8300系', '前期車'], hankyu1000: ['阪急1000系', '登場時'],
   jrw207: ['207系', '1000番台'], jrw223: ['223系', '2000番台 日立'], jrw225: ['225系', '0・100番台'], jrc313: ['313系', '1・2次車'], metro16000: ['東京メトロ16000系', '1〜3次車'], metro18000: ['東京メトロ18000系', '1次車'], metro18000_2: ['東京メトロ18000系', '2次車'],
@@ -2086,6 +2095,20 @@ const BAN = {
     bconf: '中〜高', bnote: '純電気ブレーキ。止まる直前までキャリアが 1000→169Hz へ下がり続ける[A][B]', conf: '中〜高（減速の切替点は YAML）', src: '[A] JRE_E231_MITSUBISHI.yaml [B] vvvfdb.stars.ne.jp/vvvf_data/jre.html [W] ja.wikipedia E231系',
     note: '山手線用。加速時の音は0番台と同じで、起動加速度が3.0。減速時のキャリアが169Hzまで下がる低い唸りが特徴[B]。全編成が機器更新済み[B]' });
   vari('e231_800', 'e231_500', '800番台（未更新）', '三菱IGBT 3レベル・純電気', { accel: 3.3, vmax: 100, note: '東西線直通用（SC60C）。音は500番台と同じで、起動加速度が3.3[B][W]' });
+  // 機器更新車（2015年〜）: 通勤タイプは三菱、近郊タイプは日立の2レベルIGBTに替わった[B]。主電動機 MT73・歯車比はそのまま。mgLines（未更新車の録音で決めた補機の線）は SIV も替わったので使わない
+  vari('e231_r', 'e231', '0・500番台ほか（機器更新）', '三菱IGBT 2レベル', {
+    lv: 2, fade: 0, pureElec: 1, mgLines: null, segs: [a(0, 750, 100), s(58, 3), p1(68)], bsegs: [a(0, 750, 100), s(65, 3), p1(77)],
+    modes: P.e233.modes, rndHold: P.e233.rndHold, rndTau: P.e233.rndTau,
+    conf: '中（750Hz一定・拡散の幅・力行の切替点は[Y5]の2回の加速の読取り。3P は±1Hz、1P は±2Hz） / 推定（車体の共振は E233系と同じ、歯車音の量は未更新車の録音の値、3000番台も同じ音。900番台は機器が0番台の更新車と共通[B]）', bconf: '中〜低（[Y5]の1回の停車。1P→3P は±3Hz、3P→非同期は±2Hz）',
+    bnote: '1P→3P 77Hz→非同期 65Hz[Y5]。純電気ブレーキで、止まる直前まで 750Hz のまま続く[W][Y5]', src: '[Y5] YouTube kk3QjwVfRB8（500番台A508編成、客室） [B] vvvfdb.stars.ne.jp/vvvf_data/jre.html [W] ja.wikipedia E231系',
+    note: '0・500・900・3000番台の機器更新後。中央・総武緩行線、常磐快速線、武蔵野線、川越線・八高線。未更新車の上がっていく音から、E233系に似た 750Hz 一定のざらついた音に変わった。E233系より主電動機の回転が高い所まで非同期が続き、3パルスが長い。山手線から移った500番台も起動加速度は2.5' });
+  vari('e231_800r', 'e231_r', '800番台（機器更新）', '三菱IGBT 2レベル', { accel: 3.3, vmax: 100, conf: '中〜低（変調パターンは500番台の更新車と同じと推定）', bconf: '低（同じく推定）', bnote: '500番台の更新車と同じとした(推定)', src: '[Y9] YouTube BhZ_rShDmn0 の説明（更新の時期と機器） [W] ja.wikipedia E231系（起動加速度・最高速度） [Y5] 500番台の更新車の録音（変調パターン）',
+    note: '東西線直通用。起動加速度3.3[W]。2023年1月のK3編成から機器更新され、ほかの通勤タイプと同じ三菱の2レベルIGBTに替わったとされる[Y9]。このため変調パターンは500番台の更新車と同じとした(推定)。加速度が高い分、切替が約3割速く進む' });
+  vari('e231k_r', 'e231k', '近郊形（機器更新）', '日立IGBT', {
+    fade: 0, pureElec: 1, segs: [a(0, 525, 100), a(21, [525, 880], 100), s(46.5, 9), w3(56), p1(62)], bsegs: [a(0, [200, 475], 100), a(19, [475, 880], 100), s(57.5, 9), w3(62.5), p1(67)], modes: P.e233k.modes,
+    conf: '中（力行は[Y6]の2回の加速の読取り。9P は±1.5Hz、広域3P は±2Hz、1P は±1Hz） / 推定（拡散の幅と車体の共振は E233系3000番台と同じ）', bconf: '中〜低（非同期への57.5Hzは[Y6]の1回の停車で±1Hz。1P→広域3P 67Hz と広域3P→9P 62.5Hz は精度が低い。19Hz 未満は録音で読めず、200Hz まで下がるのは[B]による）',
+    bnote: '1P→広域3P→9P→非同期 57.5Hz。そこからキャリアが 880Hz から下がり続け、19Hz で約475Hz[Y6]、止まる直前に 200Hz[B]。停止まで電気ブレーキ[W]', src: '[Y6] YouTube B8rSuYMiAm0（小山車 U588編成、客室） [B] vvvfdb.stars.ne.jp/analysis/hitachi.html（H2I-3） [W] ja.wikipedia E231系',
+    note: '宇都宮・高崎・東海道線など。「墜落インバータ」と呼ばれた未更新車の下がって急に上がる音は無くなり、525Hz 一定→21Hz から 880Hz へ上がる、E233系3000番台・E531系に似た音になった[B][Y6]' });
   vari('e235_1000', 'e235', '1000番台', '三菱フルSiC', { accel: 1.85, decel: 4.5, conf: '中（変調は0番台と同じと推定）', note: '横須賀・総武快速線。起動加速度1.85・減速度4.5km/h/s、最高120km/h、制御装置は三菱SC104A[W]。変調パターンの資料は見つからず、同じ系統の制御装置なので0番台と同じとした(推定)。加速度が低い分、非同期1200Hzの区間が長く聞こえる' });
   vari('e131_800', 'e131', '800番台', '日立ハイブリッドSiC', { accel: 2.3, note: '仙石線。起動加速度2.3km/h/s。変調パターンは0番台と同じとした(推定)' });
   vari('e131_1000', 'e131', '1000番台', '日立ハイブリッドSiC', { vmax: 100, note: '鶴見線。最高速度100km/h[W]。変調パターンは0番台と同じとした(推定)' });
@@ -3310,8 +3333,8 @@ function runDemo(dt) {
 
 // [app/ui.js] 画面操作: マスコン、形式の切替 selectPreset、ミキサー、録音、JSON読込/書出、キー操作
 /* ---------- UI ---------- */
-const NOTCHES = [[5, 'P5', 'p'], [4, 'P4', 'p'], [3, 'P3', 'p'], [2, 'P2', 'p'], [1, 'P1', 'p'], [0, 'N', 'n'],
-  [-1, 'B1', 'b'], [-2, 'B2', 'b'], [-3, 'B3', 'b'], [-4, 'B4', 'b'], [-5, 'B5', 'b'], [-6, 'B6', 'b'], [-7, 'B7', 'b'], [-8, 'EB', 'eb']];
+const NOTCHES = [[-8, 'EB', 'eb'], [-7, 'B7', 'b'], [-6, 'B6', 'b'], [-5, 'B5', 'b'], [-4, 'B4', 'b'], [-3, 'B3', 'b'], [-2, 'B2', 'b'], [-1, 'B1', 'b'],
+  [0, 'N', 'n'], [1, 'P1', 'p'], [2, 'P2', 'p'], [3, 'P3', 'p'], [4, 'P4', 'p'], [5, 'P5', 'p']];   // 上から並べる順。上が非常、下が力行（ワンハンドルマスコンの奥が非常・手前が力行と同じ向き）
 NOTCHES.forEach(([v, l, c]) => { const d = document.createElement('div'); d.textContent = l; d.className = c; d.dataset.v = v; $('notch').appendChild(d); });
 { const nb = $('notch'); let drag = null;   // タップ＋指でなぞって段を変える（スマホ）。マウスのドラッグでも同じ
   const at = e => { const d = document.elementFromPoint(e.clientX, e.clientY); if (d && d.parentNode === nb && +d.dataset.v !== st.notch) setNotch(+d.dataset.v); };
@@ -3529,8 +3552,8 @@ addEventListener('keydown', e => {
   else if (k === '{' || k === '}') banStep(k === '}' ? 1 : -1);
   else if (k === 'f' || k === 'F' || k === '/') pkShow(true);
   else if (k === '[' || k === ']') presetStep(k === ']' ? 1 : -1);
-  else if (k === 'ArrowUp') { stopDemo(); setNotch(st.notch === -8 ? -7 : st.notch + 1); }
-  else if (k === 'ArrowDown') { stopDemo(); setNotch(st.notch - 1); }
+  else if (k === 'ArrowUp') { stopDemo(); setNotch(st.notch - 1); }   // 段の表示と同じ向き: 上がブレーキ、下が力行
+  else if (k === 'ArrowDown') { stopDemo(); setNotch(st.notch + 1); }
   else if (k === 'n' || k === 'N' || k === ' ') { stopDemo(); setNotch(0); }
   else if (k === 'e' || k === 'E') { stopDemo(); setNotch(-8); }
   else if (k === 'd' || k === 'D') $('demoBtn').click();
@@ -3595,7 +3618,7 @@ function pollMascon() {
   const s = performance.now() < mcnT ? mcnNote : !r.gp ? '' : !mcn.armed ? (mcn.i < 0 ? 'マスコン: 値を読めません' : 'マスコン: 一度 N に戻してください') : `マスコン ${MASCON.LABEL[mcn.i]}`;
   if (s !== mcnTxt) { mcnTxt = s; $('mcn').textContent = s; $('mcn').hidden = !s; }
 }
-// [app/draw.js] 描画: 変調パターン図・速度計・スペクトログラム・状態表示（読み取りだけで状態は変えない）
+// [app/draw.js] 描画: 変調パターン図・速度計・圧力計・スペクトログラム・状態表示（読み取りだけで状態は変えない）
 /* ---------- 描画 ---------- */
 const MODE_COL = { a: '#4fc3f7', s: '#ffb74d', w3: '#ba68c8', '1p': '#ef5350', ser: '#81c784', par: '#ffb74d', wf: '#ba68c8', rg: '#ef5350' };
 function modeLabel(s, fc) {
@@ -3720,21 +3743,60 @@ function drawPatternMarker() {
   const c = $('pattern'), g = c.getContext('2d'), x = lastMsg.info.f1 / f1Max() * c.width, y = lastMsg.info.regen ? 62 : 8;
   g.fillStyle = '#fff'; g.beginPath(); g.moveTo(x - 9, y - 8); g.lineTo(x + 9, y - 8); g.lineTo(x, y + 4); g.fill(); g.fillRect(x - 1, y, 2, 44);
 }
-function drawGauge() {
-  const c = $('gauge'), g = c.getContext('2d'), W = c.width, H = c.height, cx = W / 2, cy = H * 0.55, R = W * 0.42;
-  const vm = Math.ceil((preset.vmax + 10) / 20) * 20, a0 = Math.PI * 0.75, a1 = Math.PI * 2.25;
-  g.clearRect(0, 0, W, H);
-  g.lineWidth = 3; g.strokeStyle = '#2b333f'; g.beginPath(); g.arc(cx, cy, R, a0, a1); g.stroke();
-  g.fillStyle = '#c9d1d9'; g.font = '24px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  for (let v = 0; v <= vm; v += 10) { const a = a0 + (a1 - a0) * v / vm, maj = v % 20 === 0, r1 = R - (maj ? 26 : 14);
-    g.strokeStyle = '#8b98a8'; g.lineWidth = maj ? 3 : 1.5; g.beginPath(); g.moveTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); g.stroke();
-    if (maj) g.fillText(v, cx + Math.cos(a) * (R - 52), cy + Math.sin(a) * (R - 52)); }
-  const a = a0 + (a1 - a0) * Math.min(1, st.kmh / vm);
-  g.strokeStyle = st.notch > 0 ? '#ffb74d' : st.notch < 0 ? '#ef5350' : '#4fc3f7'; g.lineWidth = 8; g.beginPath(); g.arc(cx, cy, R, a0, a); g.stroke();
-  g.strokeStyle = '#fff'; g.lineWidth = 5; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * (R - 18), cy + Math.sin(a) * (R - 18)); g.stroke();
-  g.fillStyle = '#fff'; g.beginPath(); g.arc(cx, cy, 10, 0, 7); g.fill();
-  g.font = '600 64px "Segoe UI",sans-serif'; g.fillText(st.kmh.toFixed(0), cx, cy + R * 0.55); g.font = '20px sans-serif'; g.fillStyle = '#8b98a8'; g.fillText('km/h', cx, cy + R * 0.55 + 42);
+/* ---------- アナログ計器（速度計・双針の圧力計）----------
+   見た目の手本は 205系の計器盤（自作の「マスコンV1/205-cab.html」。実車写真に合わせたもの）: 黒い角型の枠と四隅のネジ、淡い夜光グリーンの文字盤、270°の目盛り、圧力計は 赤針=元空気だめ・黒針=ブレーキシリンダ（BC）、0〜1500kPa。
+   実車の計器はどの形式でもこの形とは限らない（E233系などは画面表示）が、見やすさを優先して全形式で共通にする。
+   座標は1辺240の正方形。動かない部分（枠・文字盤・目盛り）は大きさか目盛りが変わったときだけ描いて使い回し、毎フレームは針だけ描く。canvas の画素数は boot.js の fitD が表示の大きさに合わせる */
+const BC_KPA = 440, MR_KPA = 880;   // st.bc・st.mr（比）→ kPa
+const DIAL_R = 99, dialA = (v, max) => Math.PI * (0.75 + 1.5 * Math.min(1, Math.max(0, v / max)));
+const dialFace = {};
+const rrect = (g, x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };   // 角丸。roundRect の無い古いブラウザでも動くように arcTo で描く
+function dialStatic(g, o, fine) {
+  const C = 120, R = DIAL_R, grad = (r0, r1, y, ...cs) => { const q = g.createRadialGradient(C, y, r0, C, y, r1); cs.forEach((c, i) => q.addColorStop(i / (cs.length - 1), c)); return q; };
+  const disc = (r, f) => { g.fillStyle = f; g.beginPath(); g.arc(C, C, r, 0, 7); g.fill(); };
+  const q = g.createLinearGradient(0, 0, 0, 240); q.addColorStop(0, '#353535'); q.addColorStop(0.5, '#151515'); q.addColorStop(1, '#050505');   // 黒い角型の枠
+  g.fillStyle = q; rrect(g, 2, 2, 236, 236, 12); g.fill(); g.strokeStyle = '#000'; g.lineWidth = 2; g.stroke();
+  g.strokeStyle = '#ffffff1c'; g.lineWidth = 1.5; rrect(g, 6, 6, 228, 228, 9); g.stroke();
+  [[18, 18, 0.5], [222, 18, -0.7], [18, 222, 1.2], [222, 222, 0.1]].forEach(([x, y, a]) => {   // ネジ。溝の向きはばらばら
+    const s = g.createRadialGradient(x - 2, y - 2, 0, x, y, 8); s.addColorStop(0, '#a7ab9f'); s.addColorStop(1, '#3f443a'); g.fillStyle = s; g.beginPath(); g.arc(x, y, 7, 0, 7); g.fill();
+    g.strokeStyle = '#14170f'; g.lineWidth = 2; g.beginPath(); g.moveTo(x - 5 * Math.cos(a), y - 5 * Math.sin(a)); g.lineTo(x + 5 * Math.cos(a), y + 5 * Math.sin(a)); g.stroke(); });
+  const b = g.createLinearGradient(0, 14, 0, 226); b.addColorStop(0, '#050505'); b.addColorStop(1, '#4a4a4a'); disc(R + 7, b); disc(R + 3, '#070806');   // 文字盤を押さえる輪（上が影、下が光る）
+  disc(R, grad(0, R * 1.25, C - 20, '#e6edd6', '#d6e0c1', '#a9b58b'));
+  if (o.inner) disc(o.inner, grad(0, o.inner, C - 8, '#bccaa3', '#a3b489'));
+  for (let i = 0, n = Math.round(o.max / o.minor); i <= n; i++) {
+    const v = i * o.minor, maj = v % o.major === 0, mid = v % o.mid === 0; if (!fine && !maj && !mid) continue;
+    const a = dialA(v, o.max), x = Math.cos(a), y = Math.sin(a), r1 = R - 4 - (maj ? 14 : mid ? 10 : 5.5);
+    g.strokeStyle = '#1f2a17'; g.lineWidth = maj ? 4 : mid ? 2.4 : 1.3; g.beginPath(); g.moveTo(C + x * (R - 4), C + y * (R - 4)); g.lineTo(C + x * r1, C + y * r1); g.stroke();
+    if (maj) { g.fillStyle = '#18220f'; g.font = `${o.ital ? 'italic ' : ''}700 ${o.fs}px Arial,Helvetica,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(v, C + x * (R - o.in), C + y * (R - o.in)); }
+  }
+  o.text(g, C, fine);
 }
+function dialGlass(g) {   // 枠が文字盤に落とす影と、ガラスの映り込み
+  const C = 120, R = DIAL_R; g.save(); g.beginPath(); g.arc(C, C, R, 0, 7); g.clip();
+  const s = g.createRadialGradient(C, C + 5, R * 0.86, C, C + 5, R * 1.06); s.addColorStop(0, '#0000'); s.addColorStop(1, '#0009'); g.fillStyle = s; g.fillRect(0, 0, 240, 240);
+  const h = g.createLinearGradient(60, 20, 120, 130); h.addColorStop(0, '#ffffff50'); h.addColorStop(1, '#ffffff00'); g.fillStyle = h; g.beginPath(); g.ellipse(C - 14, C - 52, 78, 42, -0.3, 0, 7); g.fill(); g.restore();
+}
+function drawDial(id, o, needles) {
+  const c = $(id), g = c.getContext('2d'), k = Math.min(c.width, c.height) / 240, ox = (c.width - 240 * k) / 2, oy = (c.height - 240 * k) / 2; if (!(k > 0)) return;
+  const key = `${c.width}x${c.height}/${o.max}`, F = dialFace[id] || (dialFace[id] = {});
+  if (F.key !== key) { F.key = key;
+    for (const [n, f] of [['face', q => dialStatic(q, o, k * 240 / (window.devicePixelRatio || 1) >= 130)], ['glass', dialGlass]]) { const e = F[n] = document.createElement('canvas'); e.width = c.width; e.height = c.height; const q = e.getContext('2d'); q.setTransform(k, 0, 0, k, ox, oy); f(q); } }
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); g.drawImage(F.face, 0, 0);
+  for (const [v, col, edge, len, w] of needles) {
+    g.setTransform(k, 0, 0, k, ox + 120 * k, oy + 120 * k); g.rotate(dialA(v, o.max));
+    g.shadowColor = '#0008'; g.shadowBlur = 4 * k; g.shadowOffsetX = 2 * k; g.shadowOffsetY = 4 * k;
+    g.fillStyle = col; g.beginPath(); g.moveTo(-20, -w); g.lineTo(len - 8, -w * 0.5); g.lineTo(len, 0); g.lineTo(len - 8, w * 0.5); g.lineTo(-20, w); g.closePath(); g.fill();
+    g.shadowColor = 'transparent'; g.strokeStyle = edge; g.lineWidth = 0.8; g.stroke();
+  }
+  g.setTransform(k, 0, 0, k, ox, oy); const h = g.createRadialGradient(117, 116, 0, 120, 120, 9); h.addColorStop(0, '#6b7160'); h.addColorStop(1, '#12160c'); g.fillStyle = h; g.beginPath(); g.arc(120, 120, 8.5, 0, 7); g.fill();   // 針の軸
+  g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(F.glass, 0, 0);
+}
+const SPD_DIAL = { minor: 2, mid: 10, major: 20, fs: 17, in: 31, inner: 58, text(g, C) { g.fillStyle = '#18220f'; g.font = 'italic 900 21px Arial,sans-serif'; g.fillText('km/h', C, C + 42); } };
+const PRS_DIAL = { max: 1500, minor: 50, mid: 250, major: 500, fs: 20, in: 34, ital: true, text(g, C, fine) {
+  g.fillStyle = '#20281a'; g.font = '800 12.5px "Yu Gothic","Yu Gothic UI",sans-serif'; if (fine) g.fillText('圧力計', C, C + 42);   /* 0 と 1500 の間。どの圧でも針の先が通らない */ g.font = '700 14px Arial,sans-serif'; g.fillText('kPa', C, C + (fine ? 26 : 36));
+  g.font = '700 14px Arial,sans-serif'; [['#c9302a', 'MR', -24], ['#20281a', 'BC', 24]].forEach(([c, t, x]) => { g.fillStyle = c; g.fillRect(C + x - 8, C + 53, 16, 4); g.fillStyle = '#20281a'; g.fillText(t, C + x, C + 67); }); } };
+function drawGauge() { SPD_DIAL.max = Math.ceil((preset.vmax + 10) / 20) * 20; drawDial('gauge', SPD_DIAL, [[st.kmh, '#232b18', '#0e1208', 88, 4.5]]); }
+function drawPress() { drawDial('press', PRS_DIAL, [[st.mr * MR_KPA, '#c9302a', '#7a1712', 80, 4], [st.bc * BC_KPA, '#20281a', '#0a0d06', 84, 3.6]]); }
 function cmap(v) { // 0..1 → 暗青→紫→橙→黄
   const s = [[5, 7, 10], [40, 20, 90], [150, 40, 120], [240, 110, 40], [255, 230, 120]], x = Math.min(0.9999, Math.max(0, v)) * (s.length - 1), i = Math.floor(x), f = x - i;
   return s[i].map((c, k) => Math.round(c + (s[i + 1][k] - c) * f));
@@ -3777,20 +3839,22 @@ function drawReadout() {
   const rps = VEH.motorRps(preset, st.kmh);
   $('r_rpm').innerHTML = `${Math.round(rps * 60)}<i>rpm</i>`;
   $('r_gear').innerHTML = `${Math.round(rps * preset.gear[0])}<i>Hz</i>`;
+  $('r_v').innerHTML = `${st.kmh.toFixed(0)}<i>km/h</i>`;
   $('r_acc').innerHTML = `${st.acc.toFixed(1)}<i>km/h/s</i>`;
-  $('r_bc').innerHTML = `${Math.round(st.bc * 440)}<i>kPa</i>`;
-  $('r_cp').textContent = `${st.cpOn ? '運転中' : '停止'}（元空気だめ ${Math.round(st.mr * 880)}kPa）`;
+  $('r_cp').textContent = `${st.cpOn ? '運転中' : '停止'}（元空気だめ ${Math.round(st.mr * MR_KPA)}kPa・BC ${Math.round(st.bc * BC_KPA)}kPa）`;
   $('r_st').textContent = st.notch === -8 ? '非常ブレーキ' : st.torq > 0.003 ? '力行' : st.torq < -0.003 ? (preset.elecBrake === '発電' || inf.dc && (inf.dc.loco || inf.dc.res) ? '発電ブレーキ' : '回生ブレーキ') + (st.airB > 0.3 ? '＋空気' : '') : st.notch < 0 ? (st.kmh > 0 ? (preset.elecBrake === '発電' || inf.dc && (inf.dc.loco || inf.dc.res) ? '空気ブレーキ（発電失効）' : '空気ブレーキ（回生失効）') : '停車') : st.kmh > 0 ? (inf.dc ? '惰行（主回路開放）' : '惰行（ゲートオフ）') : '停車';
 }
 // [app/boot.js] 起動: 描画ループを回し、最初の形式（URL の #キー → 前回 → E233系）を選ぶ。必ず最後に連結する
-let lastFrame = 0;
-function draw() { lastFrame = performance.now(); drawGauge(); drawPatternMarker(); drawSpec(); drawReadout(); }
+let lastFrame = 0, dialDpr = 0, fitDials = null;
+function draw() { lastFrame = performance.now(); if (fitDials && dialDpr !== window.devicePixelRatio) fitDials(); drawGauge(); drawPress(); drawPatternMarker(); drawSpec(); drawReadout(); }
 function frame() { draw(); requestAnimationFrame(frame); }
 setInterval(() => { if (performance.now() - lastFrame > 250) draw(); }, 100);   // rAFが止まる環境向けの保険
 { const fit = () => {   // canvas の画素数を表示の大きさに合わせる。パターン図は高さ150の座標で描くので、幅を縦横比から決める（文字が潰れない）。スペクトログラムは1画素＝1画素
     const p = $('pattern'), s = $('spec'), w = Math.round(p.clientWidth * 150 / Math.max(1, p.clientHeight)), sw = s.clientWidth, sh = s.clientHeight;
     if (w > 0 && p.width !== w) { p.width = w; if (preset) drawPattern(); } if (sw > 0 && sh > 0 && (s.width !== sw || s.height !== sh)) { s.width = sw; s.height = sh; } };
-  fit(); if (window.ResizeObserver) { const o = new ResizeObserver(fit); o.observe($('pattern')); o.observe($('spec')); } else addEventListener('resize', fit); }
+  const dials = ['gauge', 'press'].map($), fitD = () => { const d = window.devicePixelRatio || 1; dialDpr = window.devicePixelRatio; for (const c of dials) { const w = Math.round(c.clientWidth * d), h = Math.round(c.clientHeight * d); if (w > 0 && h > 0 && (c.width !== w || c.height !== h)) { c.width = w; c.height = h; if (preset) c === dials[0] ? drawGauge() : drawPress(); } } };   // 計器: 画面の細かさ（devicePixelRatio）まで合わせて、目盛りをにじませない
+  fitDials = fitD; fitD(); addEventListener('resize', fitD);   // 倍率だけが変わったとき（別の画面へ移したとき）は resize が来ないので draw() で見る
+  fit(); if (window.ResizeObserver) { const o = new ResizeObserver(fit); o.observe($('pattern')); o.observe($('spec')); const o2 = new ResizeObserver(fitD); dials.forEach(c => o2.observe(c)); } else addEventListener('resize', fit); }
 selectPreset([hashKey(), lsGet('rss.last')].find(k => k && k !== 'custom' && Object.prototype.hasOwnProperty.call(PRESETS, k)) || 'e233');   // URL の #キー → 前回の形式 → E233系
 requestAnimationFrame(frame);
 </script>
